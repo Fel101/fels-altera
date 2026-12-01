@@ -12,7 +12,8 @@ who keeps notes and memories. A chat model is all you need to start. Voices, pic
    It asks before downloading one through Ollama. For LM Studio, open the suggested model page and download it there.
 3. Choose a model and run the short test. **Listed** means Altera found the model. A test reply tells you it can
    answer. You can run the test again from **Settings → Setup check**.
-4. Choose **Finish and make a pal**. On **Home**, give them a name and choose a vibe. Open their chat and say hello.
+4. Choose **Finish and choose a starter**. On **Home**, add one of the starter characters, or choose **Make a pal**, give
+   them a name and choose a vibe. Open their chat and say hello.
 
 [First-run setup](SETUP.md#the-first-run) also explains how to skip ahead and set up a model later.
 

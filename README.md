@@ -1,16 +1,14 @@
 # Fel's Altera
 
+Altera is a companion app that runs on your own PC. You chat with pals, characters and companions you make yourself,
+and the conversations, memories and notes stay in a folder on your machine.
+
 ![Add Ottilie Mere from Starter characters, send a chat message, and see her portrait smile as she replies](docs/images/starter-demo.gif)
 
 *The demo uses Altera’s fictional starter Ottilie Mere and a scripted reply.*
 
-https://github.com/user-attachments/assets/8b2af840-f48e-4d8f-af97-784bfdcb5eaa
-
-*A narrated tour of Altera 1.1, three and a half minutes. Everyone in it is fictional, and the film marks the scenes
-that are staged or scripted.*
-
-Altera is a companion app that runs on your own PC. You chat with pals, characters and companions you make yourself,
-and the conversations, memories and notes stay in a folder on your machine.
+**[Download for Windows](https://github.com/Fel101/fels-altera/releases/latest)** ·
+[User guide](docs/README.md) · [What's new in 1.1](CHANGELOG.md#110-2026-11-30)
 
 It talks to a chat model you run yourself, in LM Studio or Ollama. If you prefer, it can use a cloud service instead.
 Speech, pictures and a phone connection are optional extras.
@@ -21,13 +19,42 @@ Speech, pictures and a phone connection are optional extras.
 > [NPC Forge](https://github.com/Fel101/fels-npc-forge) makes characters for games, and
 > [Altera](https://github.com/Fel101/fels-altera) lets you talk with them. Each one also works on its own.
 
-[Download for Windows](https://github.com/Fel101/fels-altera/releases/latest)
+## What you can do
 
-![Home, with three pals](docs/images/home.png)
+![Lorelei, a companion, in a chat: her portrait beside the conversation, Chats at the top, and Call above the message box](docs/images/chat.png)
 
-<img src="docs/images/phone.png" alt="The same chat on a phone" width="300">
+- **Talk to pals, characters and companions.** Make a pal from a name, a vibe and a voice. Add one of the two starter
+  characters, or import a character card (CHARX, PNG or JSON). Write a companion who keeps notes, memories and a
+  shared story, or meet one made in NPC Forge. [Pals](docs/PALS.md) · [Characters](docs/CHARACTERS.md) ·
+  [Companions](docs/COMPANIONS.md)
+- **Call them.** New in 1.1. Choose **Call** below the chat, speak, and pause: Altera transcribes your words on this
+  PC, sends them and plays the reply. Talk over a reply to interrupt it. [Call a companion](docs/VOICE.md#call-a-companion)
+- **Keep every conversation.** New in 1.1. **Chats** lists a person's saved conversations, and moves a chat to and
+  from SillyTavern. [Move a chat](docs/README.md#move-a-chat-between-altera-and-sillytavern)
+- **Decide what they remember.** **Remember** saves a fact, and **Memory** shows where each one came from, so you can
+  correct it or have it forgotten. [Memory controls](docs/MEMORY_CONTROLS.md) · [Our story](docs/OUR_STORY.md)
+- **Hear them and see them.** Replies can be read aloud by a voice from Voice Lab or the local Kokoro voice. A portrait
+  can come from a card, your own picture or NPC Forge, and NPC Forge can bring it to life, so it blinks and moves its
+  lips while they speak. [Voice](docs/VOICE.md) · [Portraits](docs/PORTRAITS.md)
+- **Read a card in another language, or ask about a screenshot.** New in 1.1. [Card translation](docs/CHARACTERS.md#reading-a-card-in-another-language) ·
+  [Screenshot questions](docs/README.md#ask-about-a-screenshot)
+- **Set up a pal for a child.** Kids mode keeps a pal to simple words and child-friendly topics, behind a parent PIN.
+  [Kids mode](docs/KIDS_MODE.md)
+- **Chat from your phone.** The same chats, over your own private Tailscale connection.
+  [Android and Tailscale](docs/ANDROID_TAILSCALE.md)
 
-*The screenshots show made-up people, with scripted replies standing in for a model.*
+![Home: who to continue with, the Pals, Characters and Companions tiles, and five people with their portraits](docs/images/home.png)
+
+<img src="docs/images/phone.png" alt="Jasmine's chat on a phone, with Call above the message box and Chats in the menu" width="300">
+
+*The screenshots show made-up people, with hand-written replies standing in for a model.*
+
+### Watch the tour
+
+https://github.com/user-attachments/assets/8b2af840-f48e-4d8f-af97-784bfdcb5eaa
+
+*A narrated tour of Altera 1.1, three and a half minutes. Everyone in it is fictional, and the film marks the scenes
+that are staged or scripted.*
 
 ## What you need
 
@@ -47,7 +74,7 @@ starting model based on this PC's memory. Small models are quicker but follow in
 
 | Piece | What it adds | What it costs |
 | --- | --- | --- |
-| Memory and microphone models | Companions keep memories; you can speak instead of type | About 230 MB, downloaded once by `setup.bat --models` |
+| Memory and microphone models | Companions keep memories; you can speak instead of type, or call hands-free | About 230 MB, downloaded once by `setup.bat --models` |
 | [A local voice](docs/VOICE.md#a-local-voice) | Replies read aloud by Kokoro, on your PC | 1 to 2 GB of packages plus about 350 MB of model and voices. On the CPU of the PC it was measured on, a 4-second sentence took about 10 seconds to make. A GPU is opt-in |
 | [Pictures](docs/AVATARS.md) | Companions send pictures of themselves in the chat | Needs [ComfyUI](https://github.com/Comfy-Org/ComfyUI) and a strong GPU. On a 32 GB GPU, a picture took about 50 s with Mage-Flow-Edit and 35 s with Qwen-Image-Edit. The heaviest engines need about 29 GB of free video memory |
 | [Phone access](docs/ANDROID_TAILSCALE.md) | The same chats on your phone | A free [Tailscale](https://tailscale.com) account |
@@ -77,7 +104,8 @@ If you are running Altera from source, follow these steps.
 3. Open Setup in the browser and choose your provider. If its server is off, choose **Start it for me** when offered.
    With Ollama, you can approve a suggested download there. With LM Studio, open the suggested model's page and
    use LM Studio to download it. Choose **Check again** when it appears.
-4. Use a model that answers the short test message, then choose **Finish and make a pal**.
+4. Use a model that answers the short test message, then choose **Finish and choose a starter**. Add one of the starter
+   characters on **Home** and say hello, or make a pal of your own.
    A new install uses **http://127.0.0.1:8767**, and existing instances keep the port in `config.yaml`.
 
 `--models` downloads the memory and microphone models. Leave it off to set up without them: setup will say they're
@@ -154,13 +182,15 @@ anything made with them. [Licensing](docs/README.md#licensing) lists what each p
   longer to start answering.
 - **The local voice is slow on a CPU.** A GPU helps, but has to be switched on, and one GPU build crashed during testing
   ([Voice](docs/VOICE.md#a-local-voice)).
+- **Calls work best with headphones.** On speakers, the microphone can pick up the reply and take it for you speaking.
 - **Pictures need a strong GPU**, and painting a portrait from a description uses [NPC Forge](https://github.com/Fel101/fels-npc-forge).
 - **After an update**, close Altera's other tabs and reload, so the browser picks up the new version.
 
 ## Problems and questions
 
 [The user guide](docs/README.md) covers everything in more depth, and its troubleshooting table lists the usual fixes.
-To report a bug, open an issue in this repository's **Issues** tab; the form asks for the version (at the bottom of
+Ask questions in [Discussions](https://github.com/Fel101/fels-altera/discussions). To report a bug, open an issue in
+this repository's **Issues** tab; the form asks for the version (at the bottom of
 Settings) and the error from `data/altera.log` with anything personal removed. Never paste your conversations.
 
 Report a security problem privately instead, as [SECURITY.md](SECURITY.md) describes. That includes a way past the age

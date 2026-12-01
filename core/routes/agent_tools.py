@@ -246,7 +246,8 @@ def write_file(raw_path, content):
             path.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".altera-write-", delete=False) as output:
                 temporary = Path(output.name)
-                output.write(raw.replace(b"\n", os.linesep.encode()))
+                # Normalise first, so CRLF text is not written as CR CR LF on Windows.
+                output.write(raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n").replace(b"\n", os.linesep.encode()))
             if _resolve_workspace_path(raw_path, for_writing=True) != path:
                 raise ToolError("The destination changed while it was being written.", 409)
             if os.name != "nt" and path.exists():

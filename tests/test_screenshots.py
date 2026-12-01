@@ -177,3 +177,13 @@ def test_switching_active_companions_during_inference_keeps_the_answer_in_the_or
     response = finish(client, world, payload)
     assert response["status"] == "saved"
     assert not world.store.get_messages(next_chat["session_id"])
+
+
+def test_a_long_answer_is_kept_up_to_the_message_limit(client, world, model, monkeypatch):
+    from core.constants import MAX_MESSAGE_LENGTH
+
+    origin = add_chat(world, "Mio")
+    monkeypatch.setattr(model, "chat", lambda messages, **options: "word " * MAX_MESSAGE_LENGTH)
+    turn = finish(client, world, question(origin, destination(client, origin), image_png=image_png()))
+    assert turn["status"] == "saved"
+    assert 0 < len(world.store.get_messages(origin["session_id"])[-1].content) <= MAX_MESSAGE_LENGTH

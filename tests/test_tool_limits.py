@@ -115,3 +115,13 @@ def test_fetch_refuses_addresses_with_credentials_or_spaces(enabled_tools_config
         response = client.post("/api/tools/fetch", json={"url": url})
         assert response.status_code == 400, url
         assert "credentials" in response.get_json()["error"], url
+
+
+def test_a_write_keeps_crlf_text_as_one_line_break(tmp_path, monkeypatch, enabled_tools_config):
+    import core.routes.agent_tools as agent_tools
+
+    monkeypatch.setattr(agent_tools, "PROJECT_ROOT", tmp_path)
+    client = create_app("agent_tools").test_client()
+    assert client.post("/api/tools/file", json={"path": "workspace/crlf.txt", "content": "a\r\nb\rc\nd"}).status_code == 200
+    assert b"\r\r" not in (tmp_path / "workspace" / "crlf.txt").read_bytes()
+    assert client.get("/api/tools/file?path=workspace/crlf.txt").get_json()["content"] == "a\nb\nc\nd"

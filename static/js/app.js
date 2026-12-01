@@ -735,16 +735,18 @@ function stopRecording() {
             if (data.text && data.text.trim()) {
                 transcribed = true;
                 await submitVoiceTranscript(capture, data.text.trim());
-            } else {
+            } else if (!capture.call) {
+                // In a call a cough or a noise ends here too: the call just goes back to listening.
                 showReplyNotice("I didn't hear anything clear enough to transcribe. Try speaking a bit louder! 🎤");
                 await offerFailedVoiceRecording(capture, audioBlob);
             }
-            
+
         } catch (err) {
             if (capture.cancelled) return;
             if (err.replyState !== 'interrupted') console.error('STT error:', err);
             showReplyNotice(err.replyState === 'interrupted' ? err.message : `Voice message failed: ${err.message}`);
-            if (!transcribed) await offerFailedVoiceRecording(capture, audioBlob);
+            // A call keeps listening; a dialog here would stop it until someone clicks.
+            if (!transcribed && !capture.call) await offerFailedVoiceRecording(capture, audioBlob);
         } finally {
             releaseVoiceCapture(capture);
         }

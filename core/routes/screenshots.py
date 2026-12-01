@@ -12,6 +12,7 @@ from flask import Blueprint, current_app, jsonify, request
 from itsdangerous import Signer
 
 from core import direct_model_http, kids, llm, safety, screenshot_ocr, selfview, shared_reference
+from core.constants import MAX_MESSAGE_LENGTH
 from core.datastore import get_datastore
 from core.routes.core_api import validate_message_input
 from core.turns import CURRENT_TURN, TurnError, get_turn_service
@@ -143,7 +144,8 @@ def _produce(store, origin, client, content, display, mode, session_id):
         tip = " Use local OCR if this model accepts text only." if mode == "vision" else ""
         raise TurnError("The configured model could not answer the screenshot question." + tip, 502) from None
     answer = _REASONING.sub("", answer) if isinstance(answer, str) else ""
-    answer, error = validate_message_input(answer)
+    # 3072 tokens can be longer than a chat message may be: keep what fits instead of failing the turn.
+    answer, error = validate_message_input(answer.strip()[:MAX_MESSAGE_LENGTH])
     if error or safety.blocks_message(answer):
         raise TurnError("The model returned no usable screenshot answer.", 502)
     # The transcript renderer and chat history both interpret photo markers.

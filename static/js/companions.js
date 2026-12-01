@@ -115,7 +115,7 @@ async function switchCompanion(id) {
         if (typeof ChatControls !== 'undefined' && await ChatControls.prepareNavigation() !== true) return;
         if (!companionViewOwner.active) return;
         await enterCompanion(await cApi(`/api/companions/${id}/open`, { method: 'POST' }));
-        if (window.__OPEN_SESSION__ && Companion.current?.id === id) {
+        if (window.__OPEN_SESSION__ && Companion.active?.id === id) {
             window.history.replaceState(null, '', '/');
             window.__OPEN_SESSION__ = false;
         }

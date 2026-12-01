@@ -1148,7 +1148,7 @@ document.addEventListener('keydown', (e) => {
     const panel = document.getElementById('settingsPanel');
     if (panel && panel.classList.contains('open')) { panel.classList.remove('open'); return; }
     const somethingOpen = [...document.querySelectorAll('.companion-overlay')].some(el => el.style.display && el.style.display !== 'none')
-        || document.querySelector('.portrait-view:not([hidden]), .birth-overlay:not([hidden]), #chatFilesDialog[open]');
+        || document.querySelector('.portrait-view:not([hidden]), .birth-overlay:not([hidden]), #chatFilesDialog[open], #screenshotDialog[open]');
     if (!somethingOpen) toggleDiscreet(true);
 });
 
@@ -2020,6 +2020,7 @@ function updateSendButton(disabled) {
 let lastFetchContent = '';
 
 function updateSessionSignal() {
+    if (typeof ScreenshotQuestions !== 'undefined') ScreenshotQuestions.contextChanged();
     const signal = document.getElementById('sessionSignal');
     if (!signal) return;
     const companion = typeof Companion !== 'undefined' ? Companion.active : null;

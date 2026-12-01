@@ -1,0 +1,30 @@
+<dialog id="screenshotDialog" class="backup-dialog screenshot-dialog" aria-labelledby="screenshotTitle">
+    <h2 id="screenshotTitle">Ask about a screenshot</h2>
+    <p id="screenshotContext" class="setting-hint"></p>
+    <p>Paste an image here, choose a PNG or JPEG, or capture one frame from a window or screen you select.</p>
+    <label for="screenshotFile">Choose a screenshot</label>
+    <input id="screenshotFile" type="file" accept="image/png,image/jpeg">
+    <button id="screenshotCapture" type="button">Capture one frame…</button>
+    <p class="setting-hint">Up to 8 MiB, 4 megapixels and 4096 pixels per side. Screen captures are resized to fit.</p>
+    <img id="screenshotPreview" alt="Screenshot to review" hidden>
+    <label for="screenshotMode">Process with</label>
+    <select id="screenshotMode">
+        <option value="vision">Vision model</option>
+        <option value="ocr">Local OCR for text</option>
+    </select>
+    <p id="screenshotDestination" class="setting-hint"></p>
+    <label for="screenshotQuestion">Question</label>
+    <textarea id="screenshotQuestion" maxlength="1500" rows="2"></textarea>
+    <div id="screenshotOcrPanel" hidden>
+        <button id="screenshotRead" type="button">Extract text locally</button>
+        <div id="screenshotTextPanel" hidden>
+            <label for="screenshotText">Review and edit the extracted text</label>
+            <textarea id="screenshotText" maxlength="6000" rows="5"></textarea>
+        </div>
+    </div>
+    <p id="screenshotStatus" role="status" aria-live="polite"></p>
+    <div class="modal-actions">
+        <button id="screenshotSend" type="button" disabled>Send screenshot and question</button>
+        <button id="screenshotClose" type="button">Discard</button>
+    </div>
+</dialog>

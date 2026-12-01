@@ -11,7 +11,7 @@ from core.runtime import prepare, start_services
 
 BLUEPRINTS = ('pages', 'sessions', 'core_api', 'engagement', 'admin', 'relationships', 'personality', 'search_export',
               'jokes_opinions', 'llm', 'agent_tools', 'companion', 'companions', 'backups', 'knowledge', 'system', 'voice_notes', 'presence',
-              'episodes', 'reflection', 'setup', 'lock')
+              'episodes', 'reflection', 'screenshots', 'setup', 'lock')
 
 
 def create_app(*, autostart=True, addons_dir=None, load_addons=True):

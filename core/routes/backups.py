@@ -26,6 +26,9 @@ def setup(state):
             if self.endpoint == 'companion.create_shared_photo':
                 from core.shared_reference import MAX_BYTES
                 return ((MAX_BYTES + 2) // 3) * 4 + 8192
+            if self.blueprint == 'screenshots':
+                from core.routes.screenshots import REQUEST_LIMITS
+                return REQUEST_LIMITS[self.endpoint]
             if self.endpoint == 'companions.import_character' and self.mimetype == 'multipart/form-data':
                 from core.charcard import MAX_CHARX_BYTES
                 return MAX_CHARX_BYTES + 64 * 1024

@@ -177,6 +177,9 @@ Source: [`companion.py`](../core/routes/companion.py).
 | `GET` | `/api/avatars/<avatar_id>/premade` | List picture candidates from an installed source. Only previously checked and imported pictures have image URLs. |
 | `POST` | `/api/avatars/<avatar_id>/premade/import` | Import one candidate through the core picture checks. |
 | `POST` | `/api/photos` | The camera button: ask for a picture directly. |
+| `POST` | `/api/screenshots/context` | Frozen `{session_id, avatar_id, dataset_epoch}` returns the configured chat model and origin with a review token, plus the local OCR engine name if available. This request performs no inference. |
+| `POST` | `/api/screenshots/ocr` | Frozen scope and base64 `image_png` return `{text, truncated}` after local OCR. A 503 means that OCR is unavailable. |
+| `POST` | `/api/screenshots/ask` | Frozen scope, `request_id`, `review`, `question`, and `mode`. Use `image_png` for `vision` or reviewed `text` for `ocr`. Returns 202 with a durable turn. Check `GET /api/chat/requests/<request_id>` for its result. |
 | `POST` | `/api/shared-scenes/context` | Review the current conversation's vision and image recipients without sending a photo. Returns 409 when no configured workflow accepts both reference inputs. |
 | `POST` | `/api/shared-scenes` | Submit a confirmed, bounded user reference and everyday imagined scene to the reviewed recipients. |
 | `GET` | `/api/photos` | Picture list. |
@@ -185,6 +188,11 @@ Source: [`companion.py`](../core/routes/companion.py).
 | `POST` | `/api/photos/<photo_id>/reroll` | Generate a replacement picture. |
 | `DELETE` | `/api/photos/<photo_id>` | Remove a picture. |
 | `GET` | `/api/imagegen/status` | Is ComfyUI reachable, and which vision model does the age check use? (Makes a short network call.). |
+
+Screenshot scope uses an empty `avatar_id` for the default conversation. A screenshot request ID starts with `shot_`
+followed by 32 lowercase hex digits. A matching retry uses the same turn. The model review binds the recipient to the
+conversation and dataset. A changed review returns 409. The server strips image metadata and processes one
+PNG no larger than 8 MiB, 4 megapixels and 4096 pixels per side. Only the successful turn's text is saved in chat.
 
 Photo metadata returned by creation, lookup, listing and reuse includes `provenance: "imagined_scene"`. This also applies to existing imported and generated records without rewriting them. A photo request or image is not evidence that its depicted scene occurred.
 

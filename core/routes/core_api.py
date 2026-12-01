@@ -92,6 +92,7 @@ def get_messages(session_id):
     service = get_turn_service(store)
     with service.connection() as conn:
         drafts = conn.execute("""SELECT d.* FROM chat_turns d WHERE session_id=? AND status != 'saved'
+                                 AND NOT (d.request_id GLOB 'shot_*' AND d.user_message_id IS NULL)
                                  AND NOT EXISTS (SELECT 1 FROM chat_turns s WHERE s.session_id=d.session_id
                                      AND s.status='saved' AND s.rowid>d.rowid AND
                                      ((d.target_message_id IS NOT NULL AND s.target_message_id=d.target_message_id)
@@ -172,6 +173,8 @@ def chat_stream(_json_response=False, _regenerate=False):
     data = request.json or {}
     if not isinstance(data, dict):
         return jsonify(error="Expected a JSON object"), 400
+    if isinstance(data.get("request_id"), str) and data["request_id"].startswith("shot_"):
+        return jsonify(error="Open Ask about a screenshot to send a screenshot question."), 400
     epoch_error = _check_dataset_epoch(data)
     if epoch_error:
         return epoch_error
@@ -457,6 +460,8 @@ def _regeneration_target(data):
     target = store.get_message(mid) if mid is not None else (recent[0] if recent else None)
     if not target or target.session_id != sid or target.role not in {"user", "assistant"}:
         raise TurnError("Message not found in this conversation.", 404)
+    if store.is_screenshot_turn(sid, target.id):
+        raise TurnError("Use Ask about a screenshot to provide the evidence again.")
     if target.role == "user":
         # Retrying a failed/stopped request uses the original user row. If an answer exists, replace that answer.
         following = store.get_messages_after(sid, target.id)
@@ -470,6 +475,8 @@ def _regeneration_target(data):
                      "user_text": target.content, "cutoff": target.id + 1, "greet": False}
     preceding = store.get_messages_before(sid, target.id, limit=10000)
     user = next((m for m in reversed(preceding) if m.role == "user"), None)
+    if user and store.is_screenshot_turn(sid, user.id):
+        raise TurnError("Use Ask about a screenshot to provide the evidence again.")
     return sid, {"user_message_id": user.id if user else None, "assistant_message_id": target.id,
                  "user_text": user.content if user else "", "cutoff": target.id, "greet": user is None}
 

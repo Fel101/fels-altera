@@ -56,6 +56,24 @@ To go the other way, open the conversation in Altera and choose **Chats → Expo
 open the destination character and import the file from **Manage chat files**. The download contains saved chat text,
 which is readable by anyone with a copy. [SillyTavern chat file guide](https://docs.sillytavern.app/usage/core-concepts/chatfilemanagement/)
 
+### Ask about a screenshot
+
+Use **Ask about a screenshot** by the chat composer, or paste one image into the composer. Choose a PNG or JPEG,
+or select a window or screen in **Capture one frame**. The browser releases the capture after taking the frame.
+Review the preview and model address, ask your question, and choose **Send screenshot and question** with a
+vision-capable model. **Discard** clears an unsent preview.
+
+For a text-only model, choose **Local OCR for text** and **Extract text locally**. Windows uses an installed OCR
+language through Windows OCR. Other systems can use Tesseract on the Altera host's PATH. Edit the extracted text
+before choosing **Send reviewed text and question**. Use vision for details that depend on the image, such as the
+colour or selected state of a control.
+
+The model receives the question and the reviewed evidence. Altera saves the question, any reviewed OCR text you
+send, and the answer in the originating chat. An accepted request can finish there after you close the preview.
+The screenshot is held in memory during processing. A remote
+model may retain what you send. For another answer about the same image, open **Ask about a screenshot** again.
+Images can be up to 8 MiB, 4 megapixels and 4096 pixels per side. Screen captures are resized to fit.
+
 ## Add a voice, a picture or your phone
 
 | What you want | Where to start |

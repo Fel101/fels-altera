@@ -861,6 +861,16 @@ class DataStore:
         finally:
             conn.close()
 
+    def is_screenshot_turn(self, session_id, message_id):
+        conn = self._connect()
+        try:
+            return bool(conn.execute(
+                "SELECT 1 FROM chat_turns WHERE session_id=? AND request_id GLOB 'shot_*' "
+                "AND (user_message_id=? OR assistant_message_id=?) LIMIT 1",
+                (session_id, message_id, message_id)).fetchone())
+        finally:
+            conn.close()
+
     @staticmethod
     def _invalidate_session_knowledge(conn, session_id):
         from core.expression import invalidate_session as invalidate_expression

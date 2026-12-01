@@ -67,6 +67,10 @@
 .shared-scene-dialog label { display: block; margin: 12px 0 5px; }
 .shared-scene-dialog textarea, .shared-scene-dialog input[type="file"] { box-sizing: border-box; width: 100%; max-width: 100%; }
 .shared-scene-dialog .modal-actions { flex-wrap: wrap; }
+.screenshot-dialog { overflow-wrap: anywhere; }
+.screenshot-dialog .modal-actions { flex-wrap: wrap; }
+#screenshotPreview { display: block; max-width: 100%; max-height: 38vh; margin: 12px auto; object-fit: contain; }
+#screenshotPreview[hidden], #screenshotOpen[hidden] { display: none; }
 #voiceNotesTranscript { display: block; width: 100%; box-sizing: border-box; padding: 10px; font: inherit; color: inherit; background: #15121c; border: 1px solid #665476; border-radius: 8px; resize: vertical; }
 #voiceNotesStatus { min-height: 1.5em; }
 

@@ -119,6 +119,7 @@ async function refreshAvatars() {
 
 function applyActiveAvatar() {
     if (!companionOwner.active) return;
+    if (typeof ScreenshotQuestions !== 'undefined') ScreenshotQuestions.contextChanged();
     const active = Companion.active;
     window.companionPortraitUrl = active ? portraitUrl(active.id) : null;
 

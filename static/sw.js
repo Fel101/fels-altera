@@ -102,7 +102,8 @@
 // v126: Call mode, hands-free turns with the local speech detector (app.js, voice-activity.js).
 // v127: Chats, SillyTavern chat import and export (chat-files.js).
 // v128: Show translation for a character card's text (home.js).
-const CACHE_VERSION = 'v128';
+// v129: Ask about a screenshot (screenshot-questions.js).
+const CACHE_VERSION = 'v129';
 const STATIC_CACHE = `altera-static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `altera-dynamic-${CACHE_VERSION}`;
 
@@ -123,6 +124,7 @@ const STATIC_ASSETS = [
   '/static/js/voice-capture-worklet.js',
   '/static/js/voice-notes.js',
   '/static/js/chat-files.js',
+  '/static/js/screenshot-questions.js',
   '/static/js/presence.js',
   '/static/js/story.js',
   '/static/js/home.js',

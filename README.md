@@ -100,6 +100,9 @@ These features can send data to other services when you choose to use them:
   voice file, Altera sends that file to Voice Lab on this PC. The speaker's stated use terms appear before a cloned voice is imported.
 - **Show translation** sends the card's description, personality and greeting to the chat model and host shown in
   Character settings. A model running on this PC processes that text here. [Card translation](docs/CHARACTERS.md#reading-a-card-in-another-language)
+- **Ask about a screenshot** sends the question and a metadata-stripped image to the displayed model. In OCR mode,
+  the Altera host reads the image locally and the model receives the text you review and send with your question.
+  [Screenshot questions](docs/README.md#ask-about-a-screenshot)
 - **Web search and reading web pages** are off at first. When switched on, the search terms and addresses go to those
   sites.
 - **Pictures** go to the ComfyUI and vision-model servers you set up. **Picture of us** sends a copy of the photo you

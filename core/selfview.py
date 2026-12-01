@@ -35,6 +35,11 @@ def clean(text: str) -> str:
     return text[:MAX_CHARS].rsplit(" ", 1)[0].strip() if len(text) > MAX_CHARS else text
 
 
+def image_input(png: bytes, prompt: str) -> list:
+    return [{"type": "text", "text": prompt},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png).decode("ascii")}}]
+
+
 def describe(png: bytes, name: str, config: dict, client_factory=None) -> str:
     """Her account of her own face, or '' if no vision model answered or the answer broke a rule."""
     try:
@@ -43,13 +48,9 @@ def describe(png: bytes, name: str, config: dict, client_factory=None) -> str:
         base_url, api_key, model = checker._target()
         client = checker._client_factory(base_url, api_key)
         try:
-            image_url = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
             response = client.chat.completions.create(
                 model=model, temperature=0.6, max_tokens=2048,
-                messages=[{"role": "user", "content": [
-                    {"type": "text", "text": PROMPT.format(name=name)},
-                    {"type": "image_url", "image_url": {"url": image_url}},
-                ]}])
+                messages=[{"role": "user", "content": image_input(png, PROMPT.format(name=name))}])
             message = response.choices[0].message
             text = clean(getattr(message, "content", None) or "")
         finally:

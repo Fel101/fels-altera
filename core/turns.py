@@ -105,10 +105,12 @@ class TurnService:
         with self.changed:
             self.changed.notify_all()
 
-    def submit(self, request_id, session_id, message, greet, produce, app, regenerate=None, dataset_epoch=None):
+    def submit(self, request_id, session_id, message, greet, produce, app, regenerate=None, dataset_epoch=None, evidence=None):
         if not isinstance(request_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{8,100}", request_id):
             raise TurnError("request_id must contain 8–100 letters, numbers, underscores or hyphens.", 400)
         identity = [session_id, message, greet] + ([regenerate] if regenerate else [])
+        if evidence is not None:
+            identity.append(evidence)
         fingerprint = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
         with self.lock:
             epoch = self.store.get_key("dataset_epoch") or {}
@@ -219,7 +221,7 @@ class TurnService:
                 LOGGER.exception("Reply failed: request_id=%s", turn.request_id)
                 if (turn.regenerate or {}).get("assistant_message_id"):
                     error = "The replacement could not be completed. Your previous answer is unchanged."
-                elif isinstance(failure, GpuWaitError):
+                elif isinstance(failure, (GpuWaitError, TurnError)):
                     error = str(failure)
                 elif row["user_message_id"]:
                     error = EMPTY_REPLY if str(failure) == EMPTY_REPLY else "The reply could not be completed. Your message is saved."

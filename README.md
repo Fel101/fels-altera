@@ -98,6 +98,8 @@ These features can send data to other services when you choose to use them:
   computer. Automatically discovered Voice Lab addresses use this PC. Voice Lab speech is opt-in.
 - **Character cards** sent from NPC Forge wait in the local Fel's Studio inbox. When you preview or import an embedded
   voice file, Altera sends that file to Voice Lab on this PC. The speaker's stated use terms appear before a cloned voice is imported.
+- **Show translation** sends the card's description, personality and greeting to the chat model and host shown in
+  Character settings. A model running on this PC processes that text here. [Card translation](docs/CHARACTERS.md#reading-a-card-in-another-language)
 - **Web search and reading web pages** are off at first. When switched on, the search terms and addresses go to those
   sites.
 - **Pictures** go to the ComfyUI and vision-model servers you set up. **Picture of us** sends a copy of the photo you

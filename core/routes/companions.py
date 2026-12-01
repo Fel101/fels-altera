@@ -423,6 +423,23 @@ def character_settings(avatar_id):
         return jsonify({"error": str(error)}), error.status, {"Cache-Control": "no-store"}
 
 
+@bp.route("/api/characters/<avatar_id>/card-translation", methods=["GET", "POST"])
+def character_card_translation(avatar_id):
+    """Read the original card text or translate it using the reviewed model."""
+    if request.method == "POST" and _cross_site():
+        return _forbidden()
+    from core import card_translation, characters
+    store = companion.get_services().avatars
+    try:
+        if request.method == "POST":
+            result = card_translation.translate(store, avatar_id, current_app.secret_key, request.get_json(silent=True))
+        else:
+            result = card_translation.view(store, avatar_id, current_app.secret_key)
+        return jsonify(result), 200, {"Cache-Control": "no-store"}
+    except characters.CharacterError as error:
+        return jsonify(error=str(error)), error.status, {"Cache-Control": "no-store"}
+
+
 @bp.route("/api/characters/<avatar_id>", methods=["PUT"])
 def update_character(avatar_id):
     """{voice?, features?, card_instructions?, lorebook?} -> the character's settings."""

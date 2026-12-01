@@ -101,7 +101,8 @@
 // v123: Setup links a suggested model missing from LM Studio's catalog to its Hugging Face page (setup.js).
 // v126: Call mode, hands-free turns with the local speech detector (app.js, voice-activity.js).
 // v127: Chats, SillyTavern chat import and export (chat-files.js).
-const CACHE_VERSION = 'v127';
+// v128: Show translation for a character card's text (home.js).
+const CACHE_VERSION = 'v128';
 const STATIC_CACHE = `altera-static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `altera-dynamic-${CACHE_VERSION}`;
 

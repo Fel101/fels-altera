@@ -39,6 +39,7 @@ _USER = re.compile(r"\{\{\s*user\s*\}\}|<user>", re.IGNORECASE)
 _ORIGINAL = re.compile(r"\{\{\s*original\s*\}\}", re.IGNORECASE)
 CARD_FIELDS = ("description", "personality", "scenario", "first_mes", "mes_example", "system_prompt",
                "post_history_instructions")
+DISPLAY_FIELDS = ("description", "personality", "first_mes")
 
 
 class CharacterError(ValueError):
@@ -244,6 +245,14 @@ def _character(store, avatar_id) -> dict:
     if not record or record.get("kind") != "character":
         raise CharacterError("That character was not found.", 404)
     return record
+
+
+def display_text(store, avatar_id) -> tuple[str, dict[str, str]]:
+    """The name and normalized source text used by the read-only card view."""
+    record = _character(store, avatar_id)
+    card = record.get("card") or {}
+    fields = {key: card[key] for key in DISPLAY_FIELDS if isinstance(card.get(key), str) and card[key].strip()}
+    return card.get("name") or record.get("name") or "", fields
 
 
 def settings(store, avatar_id) -> dict:

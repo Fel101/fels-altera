@@ -120,6 +120,9 @@
 @media (max-width: 560px) { .home-pair { grid-template-columns: 1fr; } }
 .home-persona summary { cursor: pointer; color: var(--text-primary); font-size: 14px; }
 .home-persona[open] { gap: 10px; }
+.home-card-text .home-voice[hidden] { display: none; }
+.home-card-text .home-voice { margin-top: 10px; }
+.home-card-text .home-muted { overflow-wrap: anywhere; }
 .home-portrait-row { display: flex; gap: 14px; align-items: center; }
 .home-portrait-small { width: 72px; height: 72px; border-radius: 12px; object-fit: cover; background: var(--bg-tertiary); flex-shrink: 0; }
 .home-portrait-row .home-muted { margin: 0; }

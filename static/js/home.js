@@ -11,6 +11,7 @@
         companion: 'No companions yet. Write one from a name, an age and a few words, or meet someone new in NPC Forge.',
     };
     const FEATURES = ['memory', 'notes', 'story', 'presence'];
+    const CARD_TEXT = {description: 'Description', personality: 'Personality', first_mes: 'Greeting'};
 
     function create(doc, tag, attrs = {}, text = '') {
         const node = doc.createElement(tag);
@@ -60,7 +61,8 @@
         async function call(url, init) {
             const response = await fetchImpl(url, init);
             const body = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(body.error || `The request failed (${response.status}).`);
+            if (!response.ok) throw Object.assign(new Error(body.error || `The request failed (${response.status}).`),
+                {status: response.status});
             return body;
         }
 
@@ -1233,6 +1235,110 @@
             : kindOf(person) === 'companion' ? 'companions' : 'pals'}/${encodeURIComponent(person.id)}`;
         const repliesUrl = person => `/api/people/${encodeURIComponent(person.id)}/replies`;
 
+        function translationStatus(message) {
+            const node = $('cardTranslationStatus');
+            node.hidden = !message;
+            node.textContent = message;
+        }
+
+        function renderCardText(view) {
+            const fields = view.showing || view.original;
+            $('cardTextFields').replaceChildren(...Object.entries(CARD_TEXT).filter(([key]) => fields?.[key]).map(([key, label]) => {
+                const box = create(doc, 'div', {class: 'home-notes'});
+                const attrs = view.showing ? {dir: 'auto', lang: view.language} : {dir: 'auto'};
+                box.append(create(doc, 'p', {}, label), create(doc, 'p', attrs, fields[key]));
+                return box;
+            }));
+            const button = $('cardTranslationToggle');
+            button.textContent = view.showing ? 'Show original' : 'Show translation';
+            button.disabled = !!view.pending;
+        }
+
+        function resetCardText() {
+            state.cardText = null;
+            if (!$('cardText')) return;
+            $('cardText').open = false;
+            $('cardTranslationControls').hidden = true;
+            $('cardTranslationDestination').hidden = true;
+            renderCardText({});
+            translationStatus('');
+        }
+
+        async function openCardText(language, notice = '') {
+            const person = state.editing;
+            if (!$('cardText').open || !person || kindOf(person) !== 'character') {
+                state.cardText = null;
+                return;
+            }
+            const view = {url: settingsUrl(person) + '/card-translation', translations: new Map()};
+            state.cardText = view;
+            $('cardTranslationControls').hidden = true;
+            $('cardTranslationDestination').hidden = true;
+            renderCardText(view);
+            translationStatus('Loading card text…');
+            try {
+                const data = await call(view.url);
+                if (state.cardText !== view || !$('cardText').open) return;
+                view.original = data.original;
+                view.review = data.review;
+                renderCardText(view);
+                translationStatus(data.reason || notice);
+                if (!data.destination) return;
+                const select = $('cardTranslationLanguage');
+                select.replaceChildren(...Object.entries(data.languages).map(([value, label]) => create(doc, 'option', {value}, label)));
+                select.value = data.languages[language] ? language : 'en';
+                $('cardTranslationControls').hidden = false;
+                const {model, origin} = data.destination;
+                $('cardTranslationDestination').textContent = `Sends the description, personality and greeting to ${model} at ${origin}.`;
+                $('cardTranslationDestination').hidden = false;
+            } catch (error) {
+                if (state.cardText === view && $('cardText').open) translationStatus(error.message);
+            }
+        }
+
+        function cardLanguageChanged() {
+            const view = state.cardText;
+            if (!view) return;
+            view.pending = view.showing = null;
+            translationStatus('');
+            renderCardText(view);
+        }
+
+        async function toggleCardTranslation() {
+            const view = state.cardText;
+            if (!view?.review || view.pending) return;
+            const language = $('cardTranslationLanguage').value;
+            translationStatus('');
+            view.language = language;
+            if (view.showing || view.translations.has(language)) {
+                view.showing = view.showing ? null : view.translations.get(language);
+                renderCardText(view);
+                return;
+            }
+            const pending = {};
+            view.pending = pending;
+            const isCurrent = () => state.cardText === view && view.pending === pending && $('cardText').open;
+            translationStatus('Translating card text…');
+            renderCardText(view);
+            try {
+                const answer = await call(view.url, json('POST', {language, review: view.review}));
+                if (!isCurrent()) return;
+                if (answer.id !== state.editing?.id || answer.language !== language) throw new Error('The translation did not match this card.');
+                view.showing = answer.translation;
+                view.translations.set(language, view.showing);
+                translationStatus('');
+            } catch (error) {
+                if (!isCurrent()) return;
+                if (error.status === 409) return openCardText(language, error.message);
+                translationStatus(error.message || 'Could not translate this card. Try again.');
+            } finally {
+                if (isCurrent()) {
+                    view.pending = null;
+                    renderCardText(view);
+                }
+            }
+        }
+
         // ---- a person's own temperature and reply length (docs/REPLY_SETTINGS.md) ---------------------------------------
         function renderReplies(replies) {
             const own = replies?.own || {};
@@ -1288,6 +1394,7 @@
             const character = kindOf(person) === 'character';
             const written = kindOf(person) === 'companion';
             state.editing = person;
+            resetCardText();
             $('palSettingsStatus').textContent = 'Loading…';
             $('palSettingsSave').disabled = true;
             $('palSettingsTitle').textContent = `${person.name || (character ? 'Character' : written ? 'Companion' : 'Pal')} settings`;
@@ -1408,6 +1515,7 @@
                 await call(settingsUrl(person), json('PUT', body));
                 closeDialog('palSettingsDialog');
                 state.editing = null;
+                resetCardText();
                 await load();
             } catch (error) {
                 $('palSettingsStatus').textContent = error.message || 'Could not save. Try again.';
@@ -1432,7 +1540,11 @@
         on('palForm', 'submit', makePal);
         on('palCancel', 'click', () => closeDialog('palDialog'));
         on('palSettingsForm', 'submit', saveSettings);
-        on('palSettingsCancel', 'click', () => { state.editing = null; closeDialog('palSettingsDialog'); });
+        on('palSettingsCancel', 'click', cancelSettings);
+        on('palSettingsDialog', 'cancel', event => { event.preventDefault(); cancelSettings(); });
+        on('cardText', 'toggle', () => openCardText());
+        on('cardTranslationLanguage', 'change', cardLanguageChanged);
+        on('cardTranslationToggle', 'click', toggleCardTranslation);
         on('palVoiceSample', 'click', () => playSample('palVoice', 'palStatus', $('palName').value.trim()));
         on('palSettingsVoiceSample', 'click', () => playSample('palSettingsVoice', 'palSettingsStatus', state.editing?.name));
         on('palVoice', 'change', event => showVoiceLicence(event.target));
@@ -1472,6 +1584,12 @@
         on('companionForm', 'submit', submitCompanion);
         on('companionCancel', 'click', closeWriteCompanion);
         on('companionDialog', 'cancel', event => { event?.preventDefault?.(); closeWriteCompanion(); });
+
+        function cancelSettings() {
+            state.editing = null;
+            resetCardText();
+            closeDialog('palSettingsDialog');
+        }
 
         const loaded = load();
         const starters = loadStarters();

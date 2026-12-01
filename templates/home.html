@@ -172,6 +172,16 @@
             </fieldset>
             <fieldset class="home-field" id="palSettingsCardRow" hidden>
                 <legend>The card</legend>
+                <details class="home-field home-persona home-card-text" id="cardText">
+                    <summary>Card text</summary>
+                    <div class="home-voice" id="cardTranslationControls" hidden>
+                        <label class="home-field">Translate to<select id="cardTranslationLanguage"></select></label>
+                        <button type="button" id="cardTranslationToggle" aria-controls="cardTextFields">Show translation</button>
+                    </div>
+                    <p class="home-muted" id="cardTranslationDestination" hidden></p>
+                    <p class="home-status" id="cardTranslationStatus" role="status" hidden></p>
+                    <div id="cardTextFields"></div>
+                </details>
                 <label class="home-check"><input type="checkbox" id="palSettingsInstructions"><span><strong>Use the card's own instructions</strong> — its system prompt and post-history instructions. Altera's own rules still apply.</span></label>
                 <label class="home-check" id="palSettingsLorebookRow" hidden><input type="checkbox" id="palSettingsLorebook"><span><strong>Use the card's lorebook</strong> — <span id="palSettingsLorebookCount"></span></span></label>
                 <div id="palSettingsBookBox" class="home-notes" hidden>

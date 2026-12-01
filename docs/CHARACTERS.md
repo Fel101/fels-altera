@@ -40,6 +40,16 @@ if it is ready. For a file, choose **Preview voice file** to check it with Voice
 You can open the chat without the card voice and return to **Review card voice** in the character's settings. If Voice Lab speech
 is off in Altera, turn it on to hear the new voice.
 
+## Reading a card in another language
+
+On **Home**, open **Settings** for the imported character and expand **Card text**. Altera shows the description,
+personality and greeting as written. Choose a language and select **Show translation**. Altera sends these three
+fields to the configured chat model at the address shown. **Show original** returns to the source text.
+
+Translations are kept in the open card view. The imported file, the persona used in chat and the opening message all
+use the original card. The translation control supports up to 8,000 characters across the three fields. If a model
+is unavailable or cannot return a complete translation, the original remains available.
+
 ## How a card is used
 
 | Card field | In Altera |

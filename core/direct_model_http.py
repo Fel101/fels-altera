@@ -60,9 +60,9 @@ def _bound(response):
         raise httpx.DecodingError('Model-provider response has invalid encoding or size.') from None
 
 
-def create_transport(base_url):
+def create_transport(base_url, *, read_timeout=600):
     validate_url(base_url)
     return httpx.Client(trust_env=False, follow_redirects=False,
-                        timeout=httpx.Timeout(600, connect=5),
+                        timeout=httpx.Timeout(read_timeout, connect=5),
                         limits=httpx.Limits(max_connections=1000, max_keepalive_connections=100),
                         headers={'Accept-Encoding': 'identity'}, event_hooks={'response': [_bound]})

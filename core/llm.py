@@ -208,7 +208,7 @@ class LLMClient:
         if max_tokens is not None:
             self.max_tokens = max_tokens
 
-    def chat(self, messages: list[dict], stream: bool = False, tools=None, tool_executor=None):
+    def chat(self, messages: list[dict], stream: bool = False, tools=None, tool_executor=None, *, direct=False):
         """Send a chat completion request.
 
         Args:
@@ -216,6 +216,7 @@ class LLMClient:
             stream: If True, returns generator of text chunks. If False, returns full string.
             tools: Optional list of tool definitions for function calling.
             tool_executor: Optional callable receiving (tool_name, arguments) and returning JSON text.
+            direct: Use a bounded connection to the configured endpoint without redirects or environment proxies.
 
         Returns:
             Full response string (non-stream) or generator of chunk strings (stream).
@@ -231,7 +232,11 @@ class LLMClient:
         def create_client():
             transport = None
             try:
-                kwargs = {'http_client': transport, 'max_retries': 0} if transport is not None else {}
+                kwargs = {}
+                if direct:
+                    from core.direct_model_http import create_transport
+                    transport = create_transport(self.base_url, read_timeout=90)
+                    kwargs = {'http_client': transport, 'max_retries': 0, 'timeout': transport.timeout}
                 client = OpenAI(base_url=self.base_url, api_key=self.api_key or "not-needed", **kwargs)
             except BaseException:
                 if transport is not None:
@@ -272,6 +277,8 @@ class LLMClient:
             suite_gpu.protect_model(self, stack)
             client, transport = create_client()
             stack.callback(release, client, transport)
+            if direct:
+                return self._chat_once_or_with_tools(client, messages, tools=tools, tool_executor=tool_executor)
             return self._chat_with_retry(client, messages, tools=tools, tool_executor=tool_executor)
 
     def _chat_with_retry(self, client, messages: list[dict], tools=None, tool_executor=None) -> str:

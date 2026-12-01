@@ -35,6 +35,8 @@ const IDS = ['homeStatus', 'homeContinue', 'homeContinuePortrait', 'homeContinue
     'palSettingsDialog', 'palSettingsForm', 'palSettingsTitle', 'palSettingsVibe', 'palSettingsName', 'palSettingsVoice',
     'palSettingsStatus', 'palSettingsCancel', 'palSettingsSave', 'palSettingsNameRow', 'palSettingsCardRow',
     'palSettingsInstructions', 'palSettingsNotesBox', 'palSettingsNotes', 'palSettingsKeeps',
+    'cardText', 'cardTranslationControls', 'cardTranslationLanguage', 'cardTranslationToggle',
+    'cardTranslationDestination', 'cardTranslationStatus', 'cardTextFields',
     'palKidsRow', 'palKids', 'palSettingsKidsRow', 'palSettingsKidsSwitch', 'palSettingsKids', 'palSettingsKidsLocked',
     'palSettingsKidsAbout', 'palSettingsKidsPinRow', 'palSettingsKidsPinHint', 'palSettingsKidsPin',
     'kidsDialog', 'kidsForm', 'kidsUnderstoodRow', 'kidsUnderstood', 'kidsStatus', 'kidsCancel',
@@ -738,6 +740,111 @@ test('painting from the card hides the picture engine: only the redraw engine is
     await byId.palSettingsPortraitMake.click();
     assert.equal(byId.portraitImageRow.hidden, true);
     assert.match(byId.portraitEngineNote.textContent, /^Qwen-Image-Edit 2511: /);
+});
+
+// ---------------------------------------------------------------- card translation
+function translationPage() {
+    const {doc, byId} = page();
+    const fixtures = [
+        {id: 'chr-mio-111111', name: '星野 澪', kind: 'character', description: '星野 澪は港で地図を描く。'},
+        {id: 'chr-lin-222222', name: '林舟', kind: 'character', description: '林舟在山上的车站修钟。'},
+    ];
+    const requests = [];
+    const replies = (payload, code = 200) => ({ok: code < 400, status: code, json: async () => payload});
+    let destination = {model: 'fixture-model', origin: 'http://127.0.0.1:1234'};
+    const fallback = server().fetchImpl;
+    const fetchImpl = (url, init) => {
+        if (!url.endsWith('/card-translation')) return fallback(url, init);
+        const id = url.split('/')[3];
+        const {description} = fixtures.find(card => card.id === id);
+        if (init?.method !== 'POST') return Promise.resolve(replies({id, original: {description}, destination,
+            languages: {en: 'English', ja: 'Japanese', 'zh-Hans': 'Chinese (Simplified)'}, review: 'review-' + destination.model}));
+        const data = JSON.parse(init.body);
+        return new Promise(resolve => requests.push({id, data,
+            finish: description => resolve(replies({id, language: data.language, translation: {description}})),
+            reject: (error, code) => resolve(replies({error}, code))}));
+    };
+    const home = load().start({doc, fetchImpl, navigate() {}});
+    async function open(card) {
+        await home.openSettings(card);
+        byId.cardText.open = true;
+        await byId.cardText.fire('toggle');
+    }
+    async function choose(language) {
+        byId.cardTranslationLanguage.value = language;
+        await byId.cardTranslationLanguage.fire('change');
+    }
+    return {home, byId, fixtures, requests, open, choose, changeModel: model => { destination = {...destination, model}; }};
+}
+
+test('the card view shows the destination before translating and switches back to literal source text', async () => {
+    const {home, byId, fixtures, requests, open} = translationPage();
+    await home.loaded;
+    await open(fixtures[0]);
+    const fields = byId.cardTextFields;
+    assert.match(byId.cardTranslationDestination.textContent, /fixture-model at http:\/\/127\.0\.0\.1:1234/);
+    assert.match(text(fields), /星野 澪は港で地図を描く。/);
+    assert.equal(requests.length, 0);
+
+    const translation = byId.cardTranslationToggle.click();
+    assert.deepEqual(requests[0].data, {language: 'en', review: 'review-fixture-model'});
+    assert.equal(byId.cardTranslationToggle.disabled, true);
+    assert.match(text(fields), /星野 澪は港で地図を描く。/);
+    requests[0].finish('星野 澪 draws maps. <em>Harbor</em>');
+    await translation;
+    assert.match(text(fields), /<em>Harbor<\/em>/);
+    assert.equal(fields.children[0].children[1].attributes.lang, 'en');
+    assert.equal(byId.cardTranslationToggle.textContent, 'Show original');
+    await byId.cardTranslationToggle.click();
+    assert.match(text(fields), /星野 澪は港で地図を描く。/);
+    await byId.cardTranslationToggle.click();
+    assert.match(text(fields), /draws maps/);
+    assert.equal(requests.length, 1);
+});
+
+test('changing language or character discards late results and a failure leaves the original visible', async () => {
+    const {home, byId, fixtures, requests, open, choose} = translationPage();
+    await home.loaded;
+    await open(fixtures[0]);
+    const english = byId.cardTranslationToggle.click();
+    await choose('zh-Hans');
+    assert.equal(requests.length, 1);
+    const chinese = byId.cardTranslationToggle.click();
+    requests[1].reject('Model could not translate.', 502);
+    await chinese;
+    requests[0].finish('Late English text.');
+    await english;
+    assert.match(text(byId.cardTextFields), /星野 澪は港で地図を描く。/);
+    assert.equal(byId.cardTranslationStatus.textContent, 'Model could not translate.');
+    assert.equal(byId.cardTranslationToggle.disabled, false);
+
+    const pending = byId.cardTranslationToggle.click();
+    await byId.palSettingsDialog.fire('cancel');
+    await open(fixtures[1]);
+    requests[2].finish('Late text from the first card.');
+    await pending;
+    assert.match(text(byId.cardTextFields), /林舟在山上的车站修钟。/);
+    assert.equal(byId.cardTranslationStatus.hidden, true);
+});
+
+test('a changed model is displayed for review before any translation is retried', async () => {
+    const {home, byId, fixtures, requests, open, choose, changeModel} = translationPage();
+    await home.loaded;
+    await open(fixtures[1]);
+    await choose('ja');
+    const stale = byId.cardTranslationToggle.click();
+    changeModel('new-model');
+    requests[0].reject('The model has changed. Review it and try again.', 409);
+    await stale;
+    assert.match(byId.cardTranslationDestination.textContent, /new-model/);
+    assert.match(byId.cardTranslationStatus.textContent, /Review it/);
+    assert.equal(byId.cardTranslationLanguage.value, 'ja');
+    assert.equal(requests.length, 1);
+    const fresh = byId.cardTranslationToggle.click();
+    assert.deepEqual(requests[1].data, {language: 'ja', review: 'review-new-model'});
+    requests[1].finish('林舟は山の駅で時計を修理する。');
+    await fresh;
+    assert.match(text(byId.cardTextFields), /山の駅で時計を修理する/);
 });
 
 // ---------------------------------------------------------------- a character's lorebook

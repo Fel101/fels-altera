@@ -4,7 +4,7 @@ What changed in each version of Altera, for the people using it. The version is 
 
 ## 1.2.0 (2026-12-01)
 
-A new built-in picture engine whose licence covers what you make with it.
+A new built-in picture engine whose licence covers what you make with it, and a Delete button where you would look for it.
 
 - **SenseNova U1.6 draws the pictures in chat.** It replaces Mage-Flow-Edit, which Microsoft released for research only.
   SenseNova U1.6 is Apache-2.0. It draws the picture, looks at it and corrects it, up to five times. With a starter
@@ -19,6 +19,10 @@ A new built-in picture engine whose licence covers what you make with it.
   longer used. A workflow you chose for a level still runs as before, and falls back to SenseNova when it cannot run.
 - **Living portraits follow NPC Forge 1.2.** NPC Forge 1.2 replaced its built-in Mage-Flow with MOSS-Image. A pal whose
   redraw engine was set to Mage-Flow now shows MOSS-Image on Home and uses it.
+- **Delete is in each person's settings.** On Home, open someone's **Settings** and choose **Delete** at the bottom, then
+  **Delete for good**. In a chat, **Settings → People & photos → Delete** does the same for the person whose chat is open.
+  It deletes their chats, notes, memories and pictures in Altera and cannot be undone. Before, the only way was
+  **Remove** under **Manage companions and pictures**.
 
 ## 1.1.0 (2026-11-30)
 

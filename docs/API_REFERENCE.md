@@ -58,6 +58,8 @@ Stop also suppresses remaining speech work. If text has already been saved while
 
 `GET /api/sessions/<id>/export` is a Markdown report. Import posts multipart `file` to `/api/sessions/<id>/import-markdown`; it requires an existing idle target and nonempty valid UTF-8 in Altera's `### You/Altera — time` layout (exports made before the rename use `### Her` and still import), imports the parsed batch atomically, preserves message-body rules/fences and does not restore original timestamps. `POST /api/export` accepts `format: "json"|"markdown"|"pdf"`; PDF can fall back to an HTML report. A JSON export whose memories could not be read has an empty `memories` list and a `warnings` list that says so. These reports are not full restore archives. Use backups for a complete recoverable snapshot.
 
+For SillyTavern solo chats, post multipart `file` and `avatar_id` to `/api/sessions/import-jsonl/preview`. The response lists the incoming speakers, destination, message count and omitted data. Post the same file, destination and returned `review` token to `/api/sessions/import-jsonl` within 30 minutes. Import creates a new session, and an exact repeat for that companion returns its existing ID. Both routes accept at most 8 MiB and 10,000 text messages. `GET /api/sessions/<id>/export-jsonl` downloads the saved user and assistant text. `GET /api/sessions?avatar_id=<id>` filters by companion. `GET /api/companions/current?session_id=<id>` describes a specific chat for the `/?chat=<id>` page.
+
 `GET /api/search` accepts `q`, `session_id`, `role`, `mood`, `date_from`, `date_to` and `limit`. Search is lexical FTS5 literal-word matching. Blank queries return an empty list and stats. Semantic conversation search and full JSON report import are not implemented.
 
 ## Scoped memories, backups and diagnostics
@@ -452,6 +454,9 @@ Source: [`sessions.py`](../core/routes/sessions.py).
 | `DELETE` | `/api/sessions/<int:session_id>` | Delete a conversation session. |
 | `GET` | `/api/sessions/<int:session_id>/export` | Export a single conversation session as Markdown. |
 | `POST` | `/api/sessions/<int:session_id>/import-markdown` | Import a markdown file into the current session. |
+| `POST` | `/api/sessions/import-jsonl/preview` | Preview a SillyTavern solo chat for a saved companion. |
+| `POST` | `/api/sessions/import-jsonl` | Import the reviewed JSONL into a new conversation. |
+| `GET` | `/api/sessions/<int:session_id>/export-jsonl` | Download one saved conversation as SillyTavern JSONL. |
 | `POST` | `/api/sessions/auto-name/<int:session_id>` | Auto-generate a descriptive name for the session based on content. |
 | `GET` | `/api/sessions/last-active` | Get the most recent active session ID. |
 

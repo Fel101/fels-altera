@@ -1,0 +1,27 @@
+<dialog id="chatFilesDialog" class="backup-dialog chat-files-dialog" aria-labelledby="chatFilesTitle">
+    <header>
+        <h2 id="chatFilesTitle">Chats</h2>
+        <button type="button" id="chatFilesClose" aria-label="Close chats">×</button>
+    </header>
+    <label for="chatFilesSelect" id="chatFilesLabel">Saved conversations</label>
+    <select id="chatFilesSelect"></select>
+    <div class="chat-files-actions">
+        <button type="button" id="chatFilesOpen" disabled>Open chat</button>
+        <button type="button" id="chatFilesExport" disabled>Export this chat (.jsonl)</button>
+    </div>
+    <section aria-labelledby="chatFilesImportTitle">
+        <h3 id="chatFilesImportTitle">Import chat</h3>
+        <p id="chatFilesDestination"></p>
+        <div id="chatFilesImport">
+            <label for="chatFilesInput">SillyTavern solo chat (.jsonl, up to 8 MiB)</label>
+            <input type="file" id="chatFilesInput" accept=".jsonl,application/x-ndjson">
+            <button type="button" id="chatFilesReview" disabled>Preview import</button>
+            <div id="chatFilesPreview" class="backup-warning" hidden>
+                <p id="chatFilesPreviewSummary"></p>
+                <ul id="chatFilesWarnings"></ul>
+                <button type="button" id="chatFilesConfirm" disabled>Import as new chat</button>
+            </div>
+        </div>
+    </section>
+    <p id="chatFilesStatus" role="status"></p>
+</dialog>

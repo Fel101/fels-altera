@@ -187,6 +187,7 @@
                     <span class="kids-badge" id="kidsViewBadge" hidden>Kids mode</span>
                 </div>
                 <div class="header-actions">
+                    {% if not kids_view %}<button class="tool-toggle-btn chat-files-button" type="button" data-click="ChatFiles.open">Chats</button>{% endif %}
                     <button class="tool-toggle-btn kids-leave" type="button" id="leaveKidsBtn" hidden>Leave kids view</button>
                     <button class="tool-toggle-btn" type="button" data-click="openPhotoGallery" title="Saved pictures" aria-label="Saved pictures">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -731,6 +732,7 @@
     {% include 'diagnostics_dialog.html' %}
     {% include 'voice_notes_dialog.html' %}
     {% include 'presence_dialog.html' %}
+    {% if not kids_view %}{% include 'chat_files_dialog.html' %}{% endif %}
     <dialog id="photoGalleryDialog" class="backup-dialog" aria-labelledby="photoGalleryTitle" aria-describedby="photoGalleryHelp">
         <h2 id="photoGalleryTitle">Saved pictures</h2>
         <p id="photoGalleryHelp">The latest 60 saved pictures for this companion. Generated pictures are imagined scenes.</p>
@@ -773,7 +775,7 @@
         </form>
     </dialog>
 
-    <script nonce="{{ csp_nonce }}">window.__SESSION_ID__ = {{ session_id }}; window.__DATA_EPOCH__ = {{ dataset_epoch | tojson }};</script>
+    <script nonce="{{ csp_nonce }}">window.__SESSION_ID__ = {{ session_id }}; window.__DATA_EPOCH__ = {{ dataset_epoch | tojson }}; window.__OPEN_SESSION__ = {{ open_session | default(false) | tojson }};</script>
     <script src="{{ url_for('static', filename='js/api.js') }}"></script>
     <script src="{{ url_for('static', filename='js/actions.js') }}"></script>
     <script src="{{ url_for('static', filename='js/offline-queue.js') }}"></script>
@@ -795,6 +797,7 @@
     <script src="{{ url_for('static', filename='js/updates.js') }}"></script>
     {% for panel in addon_panels if panel.script %}<script src="{{ panel.script }}"></script>{% endfor %}
     <script src="{{ url_for('static', filename='js/companions.js') }}"></script>
+    {% if not kids_view %}<script src="{{ url_for('static', filename='js/chat-files.js') }}"></script>{% endif %}
     <script src="{{ url_for('static', filename='js/shared-scene.js') }}"></script>
     <script src="{{ url_for('static', filename='js/room.js') }}"></script>
     <script src="{{ url_for('static', filename='js/living.js') }}"></script>

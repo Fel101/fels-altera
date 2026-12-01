@@ -80,6 +80,17 @@ def summary(record: dict, session_id: int | None = None) -> dict:
     return info
 
 
+def session_summary(session_id):
+    """Describe a specific saved chat without changing the household's active companion."""
+    info = get_datastore().get_session(session_id) if 0 < session_id <= 9223372036854775807 else None
+    if info is None:
+        raise CompanionError('That conversation was not found.')
+    record = companion.get_services().avatars.get(info.avatar_id) if info.avatar_id else None
+    if info.avatar_id and record is None:
+        raise CompanionError('This conversation’s companion is unavailable.', 409)
+    return {"avatar": summary(record, info.id) if record else None, "session_id": info.id}
+
+
 def open_companion(avatar_id, *, activate=True) -> dict:
     """Make an avatar the one you are talking to: activate it, take up any edits made in NPC Forge, make sure it has its chat.
 
@@ -97,7 +108,9 @@ def open_companion(avatar_id, *, activate=True) -> dict:
     except Exception:
         LOGGER.exception("Could not refresh the card from NPC Forge")
     ds = get_datastore()
-    session_id = ds.ensure_avatar_session(avatar_id, record.get("name") or avatar_id)
+    from core import kids
+    session_id = ds.ensure_avatar_session(avatar_id, record.get("name") or avatar_id,
+                                          include_imported=not kids.is_on(record))
     if activate:
         ds.set_last_active_session(session_id)
     try:

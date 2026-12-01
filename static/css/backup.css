@@ -53,6 +53,11 @@
 .diagnostic-turn p, #diagnosticsSummary p { font-size: .85rem; line-height: 1.6; margin: 8px 0; }
 .voice-notes-dialog { width: min(760px, calc(100vw - 28px)); overflow-wrap: anywhere; }
 .voice-note-actions, #voiceNotesList { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.chat-files-button { width: auto; padding-inline: 9px; }
+.chat-files-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.chat-files-dialog { overflow-wrap: anywhere; }
+#chatFilesPreview { margin-top: 16px; }
+#chatFilesPreview ul { padding-inline-start: 24px; }
 #voiceNotesList { max-height: 180px; overflow-y: auto; }
 #voiceNotesList button { text-align: left; }
 #voiceNotesList button[aria-pressed=true] { border-color: var(--accent, #b59cff); background: #4a385f; }

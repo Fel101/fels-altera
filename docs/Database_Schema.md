@@ -17,7 +17,11 @@ Reviewed against `core/datastore.py`, `memory.py`, `knowledge.py`, `notes.py`, `
 | `avatar_id` | TEXT, empty | Owning companion; empty means default/legacy |
 | `created_at`, `updated_at` | TIMESTAMP, current time | Lifecycle timestamps |
 
-`idx_sessions_avatar` indexes companion ownership. Companions normally open one continuous primary chat; the session APIs also retain legacy and split conversations.
+`idx_sessions_avatar` indexes companion ownership. The normal companion entry opens the most recently updated active chat. The Chats picker can open another saved conversation for that companion.
+
+`session_imports` maps a companion and source-file SHA-256 to the session created by a SillyTavern import. It
+keeps the source speaker names for JSONL export. The session, messages and import receipt commit in one transaction.
+Deleting a session clears its receipt.
 
 ### `messages`
 

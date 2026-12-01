@@ -40,6 +40,22 @@ who keeps notes and memories. A chat model is all you need to start. Voices, pic
   or dismiss it, or add it to your chat. [Check-ins and rituals](PRESENCE.md)
 - **Reply settings** change how long or varied your replies are. [Reply settings](REPLY_SETTINGS.md)
 
+### Move a chat between Altera and SillyTavern
+
+1. In SillyTavern, open **Manage chat files** and export a solo chat as JSONL.
+2. In Altera, open the person you want to receive it. Choose **Chats**, select the file, and choose **Preview import**.
+3. Review the speakers, message count and anything the import will skip. Choose **Import as new chat**, then **Open chat**.
+   Use the same list to return to the previous conversation.
+
+Altera keeps the displayed messages in file order, including Unicode, line breaks and ISO or Unix-millisecond timestamps.
+Unsupported dates appear without a time. The preview reports alternate replies, attachments, hidden rows and metadata
+that will be skipped. Importing saves history without sending a new message. Choose a solo chat with up to 10,000
+text messages and an 8 MiB file. Importing an identical file for the same person points to the existing copy.
+
+To go the other way, open the conversation in Altera and choose **Chats → Export this chat (.jsonl)**. In SillyTavern,
+open the destination character and import the file from **Manage chat files**. The download contains saved chat text,
+which is readable by anyone with a copy. [SillyTavern chat file guide](https://docs.sillytavern.app/usage/core-concepts/chatfilemanagement/)
+
 ## Add a voice, a picture or your phone
 
 | What you want | Where to start |

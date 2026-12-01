@@ -91,7 +91,8 @@ async function openCurrentCompanion(voiceReady) {
     let current;
     const selection = Companion.selection;
     try {
-        current = await cApi('/api/companions/current');
+        const selected = window.__OPEN_SESSION__ ? `?session_id=${encodeURIComponent(currentSessionId)}` : '';
+        current = await cApi('/api/companions/current' + selected);
         if (!companionViewOwner.active || selection !== Companion.selection) return true;
     } catch (err) {
         console.warn('Could not open the last companion:', err);
@@ -101,7 +102,7 @@ async function openCurrentCompanion(voiceReady) {
         loadCompanions();
         return false;
     }
-    await enterCompanion(current.avatar, voiceReady);
+    await enterCompanion(current.avatar, voiceReady, !window.__OPEN_SESSION__);
     return true;
 }
 
@@ -114,13 +115,17 @@ async function switchCompanion(id) {
         if (typeof ChatControls !== 'undefined' && await ChatControls.prepareNavigation() !== true) return;
         if (!companionViewOwner.active) return;
         await enterCompanion(await cApi(`/api/companions/${id}/open`, { method: 'POST' }));
+        if (window.__OPEN_SESSION__ && Companion.current?.id === id) {
+            window.history.replaceState(null, '', '/');
+            window.__OPEN_SESSION__ = false;
+        }
     } catch (err) {
         if (companionViewOwner.active) { console.warn('Could not open that person:', err); showReplyNotice('The companion change was not confirmed. Your unsaved edits have been kept for review.'); }
     }
 }
 
 /** Show a companion and her chat. A companion nobody has spoken with yet wakes up and says hello first. */
-async function enterCompanion(summary, voiceReady) {
+async function enterCompanion(summary, voiceReady, greet = true) {
     if (typeof AlteraSharedScene !== 'undefined' && !AlteraSharedScene.prepareNavigation()) return;
     if (typeof endAutomaticRecordingForContextChange === 'function') endAutomaticRecordingForContextChange();
     if (typeof stopSpeech === 'function') stopSpeech();
@@ -138,7 +143,7 @@ async function enterCompanion(summary, voiceReady) {
     if (typeof refreshAdult === 'function') refreshAdult();
     byId('messagesContainer').replaceChildren();
     loadCompanions();
-    if (summary.messages === 0) {
+    if (summary.messages === 0 && greet) {
         await beginFirstMeeting(summary, voiceReady);
     } else {
         await loadMessages(summary.session_id);

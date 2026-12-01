@@ -64,6 +64,12 @@ def current_companion():
     from core import lock
     if lock.in_kids_view():
         return jsonify(lock.ensure_kids_active())
+    session_id = request.args.get('session_id', type=int)
+    if session_id is not None:
+        try:
+            return jsonify(companions.session_summary(session_id)), 200, {"Cache-Control": "no-store"}
+        except companions.CompanionError as error:
+            return jsonify(error=str(error)), error.status, {"Cache-Control": "no-store"}
     return jsonify(companions.current())
 
 

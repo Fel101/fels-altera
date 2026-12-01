@@ -313,15 +313,16 @@ def session_is_kids(session_id) -> bool:
     """
     try:
         session_id = int(session_id)
-        info = get_datastore().get_session(session_id)
+        store = get_datastore()
+        info = store.get_session(session_id)
+        if not info or not getattr(info, "avatar_id", None):
+            return False
+        return avatar_is_kids(info.avatar_id) and not store.session_is_imported(session_id)
     except (TypeError, ValueError, AttributeError):
         return False
     except Exception:
         LOGGER.exception("A chat could not be read, so the kids view may not reach it")
         return False
-    if not info or not getattr(info, "avatar_id", None):
-        return False
-    return avatar_is_kids(info.avatar_id)
 
 
 def request_is_kids(request_id) -> bool:

@@ -100,7 +100,8 @@
 // v122: the chat column clips its blurred picture, so opening the GPU light no longer slides the chat sideways.
 // v123: Setup links a suggested model missing from LM Studio's catalog to its Hugging Face page (setup.js).
 // v126: Call mode, hands-free turns with the local speech detector (app.js, voice-activity.js).
-const CACHE_VERSION = 'v126';
+// v127: Chats, SillyTavern chat import and export (chat-files.js).
+const CACHE_VERSION = 'v127';
 const STATIC_CACHE = `altera-static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `altera-dynamic-${CACHE_VERSION}`;
 
@@ -120,6 +121,7 @@ const STATIC_ASSETS = [
   '/static/js/voice-activity.js',
   '/static/js/voice-capture-worklet.js',
   '/static/js/voice-notes.js',
+  '/static/js/chat-files.js',
   '/static/js/presence.js',
   '/static/js/story.js',
   '/static/js/home.js',

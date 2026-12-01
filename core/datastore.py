@@ -13,6 +13,7 @@ import re
 import sqlite3
 import threading
 import uuid
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -469,6 +470,7 @@ class DataStore:
             conn.execute("DELETE FROM chat_turns WHERE session_id=?", (session_id,))
             self._invalidate_session_knowledge(conn, session_id)
             conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+            conn.execute("DELETE FROM session_imports WHERE session_id = ?", (session_id,))
             conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
             conn.commit()
         finally:
@@ -523,20 +525,22 @@ class DataStore:
         finally:
             conn.close()
 
-    def get_avatar_session_id(self, avatar_id: str) -> int | None:
+    def get_avatar_session_id(self, avatar_id: str, *, include_imported=True) -> int | None:
         """The chat of an avatar: its newest session that is not archived, or None if it has none yet."""
         conn = self._connect()
         try:
             row = conn.execute(
-                "SELECT id FROM sessions WHERE avatar_id = ? AND archived = 0 ORDER BY updated_at DESC, id DESC LIMIT 1",
-                (avatar_id,)).fetchone()
+                "SELECT id FROM sessions WHERE avatar_id = ? AND archived = 0 "
+                "AND (? OR NOT EXISTS (SELECT 1 FROM session_imports WHERE session_id=sessions.id)) "
+                "ORDER BY updated_at DESC, id DESC LIMIT 1",
+                (avatar_id, include_imported)).fetchone()
             return row["id"] if row else None
         finally:
             conn.close()
 
-    def ensure_avatar_session(self, avatar_id: str, name: str = "") -> int:
+    def ensure_avatar_session(self, avatar_id: str, name: str = "", *, include_imported=True) -> int:
         """The avatar's chat, created if it does not exist yet."""
-        found = self.get_avatar_session_id(avatar_id)
+        found = self.get_avatar_session_id(avatar_id, include_imported=include_imported)
         if found:
             return found
         session_id = self.create_session(name or avatar_id)
@@ -1100,6 +1104,55 @@ class DataStore:
         finally:
             conn.close()
 
+    def import_sillytavern_chat(self, avatar_id, digest, name, transcript):
+        """Publish a new session and its transcript together, deduplicating byte-identical imports."""
+        with closing(self._connect()) as conn, conn:
+            conn.execute('BEGIN IMMEDIATE')
+            existing = conn.execute(
+                'SELECT session_id FROM session_imports WHERE avatar_id=? AND source_sha256=?',
+                (avatar_id, digest),
+            ).fetchone()
+            if existing:
+                return existing['session_id'], False
+            session_id = conn.execute(
+                'INSERT INTO sessions(name,avatar_id) VALUES(?,?)', (name, avatar_id),
+            ).lastrowid
+            conn.executemany(
+                'INSERT INTO messages(session_id,role,content,timestamp) VALUES(?,?,?,?)',
+                ((session_id, role, text, stamp) for role, text, stamp in transcript.messages),
+            )
+            conn.execute(
+                'INSERT INTO session_imports(avatar_id,source_sha256,session_id,user_name,character_name) VALUES(?,?,?,?,?)',
+                (avatar_id, digest, session_id, transcript.user_name, transcript.character_name),
+            )
+            return session_id, True
+
+    def session_is_imported(self, session_id):
+        with closing(self._connect()) as conn:
+            return conn.execute('SELECT 1 FROM session_imports WHERE session_id=?', (session_id,)).fetchone() is not None
+
+    def sillytavern_chat_snapshot(self, session_id, max_bytes, max_messages):
+        """Read one committed version of the session and its visible text messages."""
+        with closing(self._connect()) as conn, conn:
+            conn.execute('BEGIN')
+            info = conn.execute(
+                'SELECT s.avatar_id, i.user_name, i.character_name FROM sessions s '
+                'LEFT JOIN session_imports i ON i.session_id=s.id WHERE s.id=?', (session_id,),
+            ).fetchone()
+            if info is None:
+                raise LookupError('Conversation not found.')
+            count, size = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(content AS BLOB))),0) FROM messages "
+                "WHERE session_id=? AND role IN ('user','assistant')", (session_id,),
+            ).fetchone()
+            if count > max_messages or size > max_bytes:
+                raise OverflowError
+            messages = conn.execute(
+                "SELECT role, content, timestamp FROM messages WHERE session_id=? "
+                "AND role IN ('user','assistant') ORDER BY id", (session_id,),
+            ).fetchall()
+            return info, messages
+
     def get_messages(self, session_id: int, limit: int = 15) -> list[MessageRecord]:
         """Get recent messages for a session.
 
@@ -1415,6 +1468,7 @@ class DataStore:
             conn.execute("DELETE FROM chat_turn_events")
             conn.execute("DELETE FROM chat_turns")
             conn.execute("DELETE FROM messages")
+            conn.execute("DELETE FROM session_imports")
             conn.execute("DELETE FROM sessions")
             conn.execute("DELETE FROM life_events")
             conn.execute("DELETE FROM user_profile")
@@ -1754,6 +1808,15 @@ SCHEMA_SQL = """
         content TEXT NOT NULL,
         mood TEXT,
         timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS session_imports (
+        avatar_id TEXT NOT NULL,
+        source_sha256 TEXT NOT NULL,
+        session_id INTEGER NOT NULL UNIQUE REFERENCES sessions(id),
+        user_name TEXT NOT NULL,
+        character_name TEXT NOT NULL,
+        PRIMARY KEY (avatar_id, source_sha256)
     );
 
     CREATE TABLE IF NOT EXISTS life_events (

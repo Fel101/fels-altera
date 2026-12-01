@@ -1148,7 +1148,7 @@ document.addEventListener('keydown', (e) => {
     const panel = document.getElementById('settingsPanel');
     if (panel && panel.classList.contains('open')) { panel.classList.remove('open'); return; }
     const somethingOpen = [...document.querySelectorAll('.companion-overlay')].some(el => el.style.display && el.style.display !== 'none')
-        || document.querySelector('.portrait-view:not([hidden]), .birth-overlay:not([hidden])');
+        || document.querySelector('.portrait-view:not([hidden]), .birth-overlay:not([hidden]), #chatFilesDialog[open]');
     if (!somethingOpen) toggleDiscreet(true);
 });
 
@@ -1481,7 +1481,8 @@ const messageHistoryOwner = AlteraPage.component('message-history', {
 
 function createMessageHTML(msg) {
     const isUser = msg.role === 'user';
-    const time = new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const timestamp = new Date(msg.timestamp);
+    const time = Number.isNaN(timestamp.getTime()) ? '' : timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     return `
         <div class="message ${isUser ? 'user' : 'companion'}" data-reply-state="${escapeHtml(msg.reply_state || 'saved')}"${msg.draft && ['sending', 'streaming'].includes(msg.reply_state) ? ' id="streamingMsg"' : ''}>

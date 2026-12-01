@@ -39,15 +39,20 @@ def index():
     In the kids view it opens on a kids pal and nothing else: the server refuses every other person for that browser."""
     from core import addons, adult, lock
     kids_view = lock.in_kids_view()
+    selected = request.args.get('chat', type=int) if not kids_view else None
     try:
         from core import companions
         companions.migrate_legacy()
         companions.migrate_kinds()
         if kids_view:
             opened = lock.ensure_kids_active().get("session_id")
+        elif selected is not None:
+            opened = companions.session_summary(selected)["session_id"]
         else:
             opened = companions.current().get("session_id")
     except Exception:
+        if selected is not None:
+            return redirect(url_for("pages.index"))
         opened = None
     if opened:
         session['session_id'] = opened
@@ -62,6 +67,7 @@ def index():
         personality=get_personality(),
         config=get_config(),
         kids_view=kids_view,
+        open_session=selected is not None,
         starter_chat=not kids_view and bool(opened) and request.args.get("starter") == "1",
         addon_panels=[] if kids_view else addons.panels(),
         addon_notice="" if kids_view else adult.startup_notice(),

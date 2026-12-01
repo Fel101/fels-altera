@@ -4,7 +4,12 @@ import logging
 import json
 import re
 from datetime import datetime
-from flask import Blueprint, request, jsonify, Response
+from hashlib import sha256
+
+from flask import Blueprint, current_app, request, jsonify, Response
+from itsdangerous import BadSignature, URLSafeTimedSerializer
+
+from core import sillytavern
 from core.constants import api_error
 from core.datastore import get_datastore
 from core.knowledge import KnowledgeError
@@ -43,6 +48,9 @@ def list_sessions():
     # asked for only the archived ones, so ticking the box made every active conversation disappear from the list.
     # DataStore.list_sessions takes None for "both".
     sessions = store.list_sessions(archived=None if include_archived else False)
+    owner_filter = request.args.get('avatar_id')
+    if owner_filter is not None:
+        sessions = [item for item in sessions if item.avatar_id == owner_filter]
 
     results = []
     for s in sessions:
@@ -61,7 +69,7 @@ def list_sessions():
             "updated_at": s.updated_at
         })
 
-    return jsonify(results)
+    return jsonify(results), 200, {"Cache-Control": "no-store"}
 
 
 @bp.route("/api/sessions", methods=["POST"])
@@ -282,7 +290,10 @@ def export_single_session(session_id):
 
     for msg in messages:
         role = "You" if msg.role == 'user' else "Altera"
-        time_str = datetime.fromisoformat(msg.timestamp.replace('Z', '+00:00')).strftime('%Y-%m-%d %H:%M') if isinstance(msg.timestamp, str) else "Unknown time"
+        try:
+            time_str = datetime.fromisoformat(msg.timestamp.replace('Z', '+00:00')).strftime('%Y-%m-%d %H:%M')
+        except (AttributeError, ValueError):
+            time_str = "Unknown time"
         md_lines.append(f"### {role} — {time_str}")
         md_lines.append("")
         md_lines.append(msg.content)
@@ -297,6 +308,77 @@ def export_single_session(session_id):
         markdown_content.encode("utf-8"),
         mimetype="text/markdown",
         headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
+
+@bp.errorhandler(sillytavern.ChatFileError)
+def chat_file_error(error):
+    return jsonify(error=str(error)), error.status, {"Cache-Control": "no-store"}
+
+
+@bp.post('/api/sessions/import-jsonl/preview', defaults={'review_only': True})
+@bp.post('/api/sessions/import-jsonl', defaults={'review_only': False})
+def import_sillytavern_chat(review_only):
+    """Review a solo chat file, then import the exact reviewed file into a new conversation."""
+    from core import companion, kids
+
+    if request.content_length and request.content_length > sillytavern.MAX_BYTES + 64 * 1024:
+        raise sillytavern.ChatFileError('Chat files can be up to 8 MiB.', 413)
+    avatar_id = request.form.get('avatar_id', '')
+    record = companion.get_services().avatars.get(avatar_id)
+    if not record:
+        raise sillytavern.ChatFileError('Choose a saved companion before importing.', 404)
+    if kids.is_on(record):
+        raise sillytavern.ChatFileError('Choose a companion outside Kids mode to import this chat.', 403)
+    file = request.files.get('file')
+    if not file or not file.filename.lower().endswith('.jsonl'):
+        raise sillytavern.ChatFileError('Choose a SillyTavern .jsonl chat file.')
+    data = file.read(sillytavern.MAX_BYTES + 1)
+    transcript = sillytavern.parse(data)
+    store = get_datastore()
+    digest = sha256(data).hexdigest()
+    name = file.filename.replace('\\', '/').rsplit('/', 1)[-1][:-6]
+    name = ''.join(char for char in name if char.isprintable()).strip()[:120] or 'Imported chat'
+    scope = {'avatar_id': avatar_id, 'dataset': store.dataset_epoch()['value'], 'sha256': digest, 'name': name}
+    signer = URLSafeTimedSerializer(current_app.secret_key, salt='sillytavern-import')
+    if review_only:
+        return jsonify(
+            review=signer.dumps(scope), name=name, companion=record.get('name') or avatar_id,
+            user_name=transcript.user_name, character_name=transcript.character_name,
+            message_count=len(transcript.messages), warnings=transcript.warnings,
+        ), 200, {"Cache-Control": "no-store"}
+    try:
+        confirmed = signer.loads(request.form.get('review', ''), max_age=1800)
+    except BadSignature:
+        confirmed = None
+    if confirmed != scope:
+        raise sillytavern.ChatFileError('Preview this file again before importing it.', 409)
+    session_id, created = store.import_sillytavern_chat(avatar_id, digest, name, transcript)
+    return jsonify(session_id=session_id, created=created), 201 if created else 200, {"Cache-Control": "no-store"}
+
+
+@bp.get('/api/sessions/<int:session_id>/export-jsonl')
+def export_sillytavern_chat(session_id):
+    """Download exactly one conversation as SillyTavern-compatible JSONL."""
+    from core import characters, companion
+
+    try:
+        info, messages = get_datastore().sillytavern_chat_snapshot(
+            session_id, sillytavern.MAX_BYTES, sillytavern.MAX_MESSAGES,
+        )
+    except LookupError as error:
+        raise sillytavern.ChatFileError(str(error), 404) from None
+    except OverflowError:
+        raise sillytavern.ChatFileError('This chat is too large for JSONL export. Try the Markdown export.', 413) from None
+    if not messages:
+        raise sillytavern.ChatFileError('There are no saved chat messages to export.')
+    avatar = companion.get_services().avatars.get(info['avatar_id']) if info['avatar_id'] else None
+    user_name = info['user_name'] or characters.user_name()
+    character_name = info['character_name'] or (avatar or {}).get('name') or 'Altera'
+    return Response(
+        sillytavern.export(messages, user_name, character_name),
+        content_type='application/x-ndjson; charset=utf-8',
+        headers={"Content-Disposition": f"attachment; filename=altera-chat-{session_id}.jsonl", "Cache-Control": "no-store"},
     )
 
 
@@ -351,7 +433,7 @@ def _markdown_messages(content):
             elif run[0] == fence[0] and len(run) >= len(fence):
                 fence = None
         if fence is None:
-            heading = re.fullmatch(r'### (You|Altera|Her) — (\d{4}-\d\d-\d\d[^\n]*)\n?', line)
+            heading = re.fullmatch(r'### (You|Altera|Her) — (\d{4}-\d\d-\d\d[^\n]*|Unknown time)\n?', line)
             if heading:
                 headings.append((offset, offset + len(line), heading.group(1)))
         offset += len(line)

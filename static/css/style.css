@@ -2166,6 +2166,9 @@ input:checked + .toggle-slider:before {
     background: transparent; color: var(--text-primary, #eee); font: inherit; cursor: pointer;
 }
 .stop-reply-btn[hidden] { display: none; }
+.call-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 6px 12px; }
+.call-controls button { flex: none; }
+.call-controls p { flex: 1 1 12rem; margin: 0; font-size: .85rem; color: var(--text-secondary); overflow-wrap: anywhere; }
 @media (pointer: coarse) { .message-actions button, .message-versions button { min-height: 44px; } }
 /* Microphone monitoring remains visible when Settings is closed. */
 .auto-interrupt-indicator { margin: 6px 12px; font-size: .8rem; color: var(--text-secondary); overflow-wrap: anywhere; }

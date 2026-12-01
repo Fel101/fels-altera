@@ -1,5 +1,20 @@
 # Voice conversations and saved voice notes
 
+## Call a companion
+
+Turn on **Voice** and install the local microphone models in **Setup**. Open a conversation and choose **Call**.
+Speak, then pause for about a second when you finish. Altera transcribes your message, plays the reply, and listens
+for your next turn. Talk while a reply is playing to interrupt it. Headphones help reduce speaker echo.
+
+The microphone stays open while the call is active. Altera checks short audio frames on your PC and transcribes
+finished utterances locally. Sent messages and replies follow your usual chat model and voice settings.
+
+Choose **Hang up** to release the microphone, discard the unfinished utterance, and stop the call's reply.
+Messages already sent stay in chat. Switching conversations or leaving the tab ends the call. If you switch during
+an utterance, check **Review drafts** for the transcript before sending it.
+
+## Record a single message
+
 The chat microphone transcribes and sends a message in the current conversation. **Voice notes** saves a recording first; upload, transcription, transcript review and Send are separate actions.
 
 Voice settings show whether your speech service and microphone model are ready. If the microphone model is

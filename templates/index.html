@@ -304,6 +304,10 @@
                 <!-- Waveform visualization (shown during recording) -->
                 <canvas id="waveformCanvas" class="waveform-canvas hidden"></canvas>
                 <p id="autoInterruptIndicator" class="auto-interrupt-indicator" role="status" hidden></p>
+                <div class="call-controls">
+                    <button type="button" id="callBtn" class="stop-reply-btn" data-click="toggleCall" aria-describedby="callStatus">Call</button>
+                    <p id="callStatus" role="status" hidden></p>
+                </div>
                 {% if starter_chat %}
                 <p id="starterChatGuide" class="setting-hint">Send a message to get your first text reply. If the provider is unavailable, <a href="/setup?check=1">check the connection and model</a>.</p>
                 <p id="starterSpeechGuide" class="setting-hint" role="status" hidden>Want to hear the next reply? Open <button type="button" class="settings-btn" data-click="toggleSettings">Settings</button> and choose a voice under Voice.</p>

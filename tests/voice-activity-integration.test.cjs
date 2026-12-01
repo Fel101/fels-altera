@@ -39,16 +39,21 @@ function element() {
     return {dataset: {}, style: {}, value: '', children: [], checked: false, disabled: false,
         classList: {add: value => classes.add(value), remove: value => classes.delete(value)},
         setAttribute(name, value) {this[name] = value;},
+        querySelector(selector) {return this.children.find(child => '.' + child.className === selector);},
+        appendChild(child) {this.children.push(child);},
         append(child) {this.children.push(child);}, replaceChildren(...items) {this.children = items;}, remove() {},
     };
 }
 
 function integrated(options = {}) {
-    const ids = ['autoInterruptToggle', 'autoInterruptStatus', 'micBtn', 'sendBtn', 'statusText', 'waveformCanvas', 'messageInput', 'messagesContainer', 'replyNotice'];
+    const ids = ['autoInterruptToggle', 'autoInterruptStatus', 'micBtn', 'sendBtn', 'statusText', 'waveformCanvas',
+        'messageInput', 'messagesContainer', 'replyNotice', 'callBtn', 'callStatus', 'streamingMsg'];
     const elements = new Map(ids.map(id => [id, element()]));
     const document = Object.assign(target(), {hidden: false,
         getElementById: id => elements.get(id) || null, createElement: () => element(), querySelectorAll: () => []});
     const streams = [], contexts = [], nodes = [], requests = [], notices = [], drafts = [], sent = [], values = new Map(), timers = new Map();
+    const replies = [], stopped = [], clips = [];
+    let speech = true;
     let timerId = 0, manualRecorders = 0;
     const node = () => Object.assign(target(), {connect() {}, disconnect() {}});
     class AudioContext {
@@ -63,36 +68,56 @@ function integrated(options = {}) {
         constructor(context) {Object.assign(this, node()); this.context = context; this.port = {onmessage: null}; nodes.push(this);}
     }
     class MediaRecorder {constructor() {manualRecorders++; throw new Error('Automatic handoff must not create a MediaRecorder');}}
+    class Audio {
+        constructor() { clips.push(this); }
+        play() { this.played = true; return Promise.resolve(); }
+        pause() { this.paused = true; }
+    }
     const sandbox = vm.createContext(Object.assign(target(), {
         document, Float32Array, Int16Array, Uint8Array, DataView, Blob, FormData, AbortController, crypto: webcrypto, console,
-        AudioWorkletNode: WorkletNode, AudioContext, MediaRecorder,
+        AudioWorkletNode: WorkletNode, AudioContext, MediaRecorder, Audio,
         currentSessionId: 1, isStreaming: false, activeChatTurn: options.turn || null,
         AlteraAPI: {epoch: 'original-data'}, Companion: {active: options.defaultOwner ? null : {id: 7}, current: {id: 7}}, speechAudio: {},
         navigator: {onLine: true, mediaDevices: {
             getSupportedConstraints: () => ({echoCancellation: true}),
             getUserMedia: async () => {
+                if (options.permission) await options.permission;
                 const track = Object.assign(target(), {stops: 0, stop() {this.stops++;}, getSettings: () => ({echoCancellation: true})});
                 const stream = {getTracks: () => [track], getAudioTracks: () => [track], track}; streams.push(stream); return stream;
             },
         }},
         setTimeout: (fn, delay) => {const id = ++timerId; timers.set(id, {fn, delay}); return id;}, clearTimeout: id => timers.delete(id),
         sessionStorage: {getItem: key => values.get(key), setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key)},
-        ChatControls: {stop: async () => true, sync() {}, hydrate() {}, prepareNavigation: async () => true},
+        ChatControls: {stop: async id => {stopped.push(id); return true;}, sync() {}, hydrate() {}, prepareNavigation: async () => true},
         pendingForSession: () => null,
         suppressSpeech: () => sandbox.run('voiceActivity?.setSpeaking(false)'),
         stopSpeech: () => sandbox.run('voiceActivity?.setSpeaking(false)'),
-        updateSendButton() {}, drawWaveform() {}, cancelAnimationFrame() {}, connectionStatusText: () => 'Connected',
+        updateSendButton() { if (options.call) sandbox.run('syncCall()'); },
+        updateCompanionState() { if (options.call) sandbox.run('syncCall()'); },
+        drawWaveform() {}, cancelAnimationFrame() {}, connectionStatusText: () => 'Connected',
         alert: text => notices.push(text), showTypingIndicator() {}, hideTypingIndicator() {},
         appendMessage() {}, autoResize() {},
         restoreBrowserDrafts: async items => drafts.push(...items),
         showReplyNotice: text => notices.push(text),
-        runChatStream: async payload => sent.push(payload),
+        runChatStream: async payload => {
+            sent.push(payload);
+            if (!options.call) return;
+            const reply = deferred();
+            const turn = {id: payload.request_id, payload, terminal: null, settled: false, finished: reply.promise};
+            sandbox.activeChatTurn = turn;
+            replies.push(status => {
+                turn.terminal = status; turn.settled = true;
+                sandbox.activeChatTurn = null;
+                reply.resolve({terminal: status});
+            });
+            await reply.promise;
+        },
         applyActiveAvatar() {}, loadCompanions() {}, refreshCompanionStatus() {}, updateSessionSignal() {}, scrollToBottom() {},
         retainNotesDraft: async () => {}, retainPhotoPrompt: async () => {}, resetCompanionEditors() {},
         resumePendingTurn: async () => {}, byId: id => elements.get(id),
         fetch: async (url, init = {}) => {
             requests.push({url, ...init});
-            if (url.startsWith('/api/voice/activity')) return {ok: true, json: async () => ({available: true, speech: true,
+            if (url.startsWith('/api/voice/activity')) return {ok: true, json: async () => ({available: true, speech,
                 sample_rate: 16000, samples: 5120, session_id: 1,
                 avatar_id: options.serverOwner === undefined ? options.defaultOwner ? null : 7 : options.serverOwner})};
             if (url === '/api/voice/stt') return options.sttResponse || {ok: true, json: async () => ({text: 'Words from this recording'})};
@@ -105,14 +130,18 @@ function integrated(options = {}) {
     sandbox.run = code => vm.runInContext(code, sandbox);
     vm.runInContext(activitySource, sandbox);
     vm.runInContext(slice(appSource, 'let voiceEnabled', '// Initialization'), sandbox);
-    vm.runInContext(slice(appSource, 'async function toggleAutoInterruption', 'function drawWaveform'), sandbox);
+    vm.runInContext(slice(appSource, 'function voiceContext', 'function drawWaveform'), sandbox);
+    if (options.call) {
+        vm.runInContext(slice(appSource, 'let speechQueue', '// Appearance: theme'), sandbox);
+        vm.runInContext(slice(appSource, 'const suppressedSpeechRequests', 'function keepPendingTurn'), sandbox);
+    }
     // The application listener above is registered before the engine's lifecycle listener is created.
     vm.runInContext(oneFunction(appSource, 'loadMessages'), sandbox);
     vm.runInContext(slice(appSource, 'const messageHistoryRequests', '\nfunction createMessageHTML'), sandbox);
     vm.runInContext(oneFunction(companionSource, 'enterCompanion'), sandbox);
-    sandbox.run('voiceEnabled = true;');
+    sandbox.run('voiceEnabled = true; callTranscriptionReady = true;');
     return {
-        sandbox, streams, contexts, nodes, requests, notices, drafts, sent, values, elements, document, timers,
+        sandbox, streams, contexts, nodes, requests, notices, drafts, sent, values, elements, document, timers, replies, stopped, clips,
         manualRecorders: () => manualRecorders,
         state: code => sandbox.run(code),
         async begin() {
@@ -120,8 +149,9 @@ function integrated(options = {}) {
             await this.audio(5120, 0.5); await this.audio(5120, 0.75);
             assert.equal(this.state('isRecording'), true, 'actual adapter accepted the engine handoff');
         },
-        async audio(count = 5120, value = 0.25) {
-            const worklet = nodes[0];
+        async audio(count = 5120, value = 0.25, voiced = true) {
+            speech = voiced;
+            const worklet = nodes.at(-1);
             worklet?.port.onmessage?.({data: {samples: new Float32Array(count).fill(value), sampleRate: 16000}});
             await tick();
         },
@@ -130,6 +160,27 @@ function integrated(options = {}) {
         sttRequests: () => requests.filter(item => item.url === '/api/voice/stt'),
     };
 }
+
+test('hiding the tab, losing the device and opening another chat all end the call until another click', async () => {
+    for (const cause of ['hidden', 'device', 'switch', 'hang up']) {
+        const a = integrated({call: true});
+        a.state('speechAudio = null');
+        await a.sandbox.toggleCall();
+        assert.equal(a.streams.length, 1, cause);
+        if (cause === 'hidden') a.hidden();
+        else if (cause === 'device') a.streams[0].track.dispatch('ended');
+        else if (cause === 'switch') a.state('endAutomaticRecordingForContextChange()');
+        else await a.sandbox.toggleCall();
+        assert.equal(a.streams[0].track.stops, 1, cause);
+        assert.equal(a.state('callSession'), null, cause);
+        a.document.hidden = false;
+        a.document.dispatch('visibilitychange');
+        await a.audio();
+        assert.equal(a.streams.length, 1, cause);
+        assert.equal(a.elements.get('callBtn').textContent, 'Call', cause);
+        assert.equal(a.sent.length, 0, cause);
+    }
+});
 
 test('actual automatic adapter keeps the same stream and onset PCM in a local-only WAV transcription', async () => {
     const a = integrated(); await a.begin(); await a.audio(1600, -0.5);
@@ -152,6 +203,124 @@ test('actual automatic adapter keeps the same stream and onset PCM in a local-on
     assert.equal(a.sent.length, 1);
     assert.equal(a.sent[0].session_id, 1);
     assert.equal(a.sent[0].dataset_epoch, 'original-data');
+});
+
+async function feedCall(a, ...frames) {
+    for (const voiced of frames) await a.audio(5120, voiced ? 0.5 : 0, voiced);
+}
+
+test('Call ignores silence, tolerates a pause, and listens again on the same stream after two spoken replies', async () => {
+    const a = integrated({call: true});
+    await a.sandbox.toggleCall();
+    assert.equal(a.elements.get('callBtn').textContent, 'Hang up');
+    await feedCall(a, false, false, false, true, true, false, false);
+    assert.equal(a.sttRequests().length, 0);
+    assert.equal(a.state('isRecording'), true);
+    await feedCall(a, true, false, false, false, false);
+    assert.equal(a.sttRequests().length, 1);
+    assert.equal(a.sttRequests()[0].body.get('offline_only'), 'true');
+    assert.match(a.elements.get('callStatus').textContent, /Processing/);
+    const pausedRequests = a.requests.length;
+    await feedCall(a, true, true);
+    assert.equal(a.requests.length, pausedRequests, 'VAD pauses while the reply is being prepared');
+    for (let turn = 0; turn < 2; turn++) {
+        a.sandbox.queueSpeech('/synthetic-clip', a.sent[turn].request_id);
+        assert.match(a.elements.get('callStatus').textContent, /Altera is speaking/);
+        a.replies[turn]('saved'); await tick();
+        a.clips.at(-1).onended();
+        assert.match(a.elements.get('callStatus').textContent, /^Listening/);
+        if (turn === 0) await feedCall(a, true, false, false, false);
+    }
+    assert.equal(a.sent.length, 2);
+    assert.equal(a.streams.length, 1);
+    assert.equal(a.streams[0].track.stops, 0);
+    await a.sandbox.toggleCall();
+    assert.equal(a.streams[0].track.stops, 1);
+    assert.equal(a.elements.get('callBtn').textContent, 'Call');
+});
+
+test('Call speech interrupts playback and Hang up suppresses later clips from that call', async () => {
+    const a = integrated({call: true});
+    await a.sandbox.toggleCall();
+    await feedCall(a, true, true, false, false, false);
+    const first = a.sent[0].request_id;
+    a.sandbox.queueSpeech('/first-clip', first);
+    await feedCall(a, true);
+    assert.equal(a.clips[0].paused, undefined, 'over playback a single positive frame does not interrupt');
+    await feedCall(a, true);
+    assert.equal(a.clips[0].paused, true);
+    assert.deepEqual(a.stopped, [first]);
+    a.sandbox.queueSpeech('/late-first-clip', first);
+    assert.equal(a.clips.length, 1);
+    await feedCall(a, false, false, false);
+    assert.equal(a.sent.length, 1, 'the interrupted turn must settle first');
+    a.replies[0]('interrupted'); await tick();
+    const second = a.sent[1].request_id;
+    a.sandbox.queueSpeech('/second-clip', second);
+    await a.sandbox.toggleCall();
+    a.sandbox.queueSpeech('/late-second-clip', second);
+    assert.equal(a.clips.length, 2);
+    assert.equal(a.clips[1].paused, true);
+    assert.deepEqual(a.stopped, [first, second]);
+    assert.equal(a.streams[0].track.stops, 1);
+    a.replies[1]('interrupted'); await tick();
+});
+
+test('Hang up discards a recording and aborts transcription even if the result arrives late', async () => {
+    const recording = integrated({call: true});
+    await recording.sandbox.toggleCall();
+    await feedCall(recording, true, true);
+    await recording.sandbox.toggleCall();
+    await feedCall(recording, false, false, false);
+    assert.equal(recording.sttRequests().length, 0);
+    assert.equal(recording.streams[0].track.stops, 1);
+
+    const stt = deferred(), a = integrated({call: true, sttResponse: stt.promise});
+    await a.sandbox.toggleCall();
+    await feedCall(a, true, true, false, false, false);
+    await a.sandbox.toggleCall();
+    assert.equal(a.sttRequests()[0].signal.aborted, true);
+    stt.resolve({ok: true, json: async () => ({text: 'Too late'})}); await tick();
+    assert.equal(a.sent.length, 0);
+    assert.equal(a.drafts.length, 0);
+    assert.equal(a.streams[0].track.stops, 1);
+});
+
+test('Call navigation keeps the original transcript for review and closes the microphone', async () => {
+    const a = integrated({call: true});
+    await a.sandbox.toggleCall();
+    await feedCall(a, true, true);
+    await a.sandbox.enterCompanion({id: 8, session_id: 2, messages: 1}); await tick();
+    assert.equal(a.sandbox.currentSessionId, 2);
+    assert.equal(a.sent.length, 0);
+    assert.equal(a.drafts[0].session_id, 1);
+    assert.equal(a.streams[0].track.stops, 1);
+    assert.equal(a.elements.get('callBtn').textContent, 'Call');
+});
+
+test('Hang up discards a transcript that is waiting for an interrupted reply to settle', async () => {
+    const a = integrated({call: true});
+    await a.sandbox.toggleCall();
+    await feedCall(a, true, false, false, false);
+    a.sandbox.queueSpeech('/first-clip', a.sent[0].request_id);
+    await feedCall(a, true, true, false, false, false);
+    assert.equal(a.state('voiceTranscribing'), true);
+    await a.sandbox.toggleCall();
+    a.replies[0]('interrupted'); await tick();
+    assert.equal(a.sent.length, 1);
+    assert.equal(a.drafts.length, 0);
+    assert.equal(a.values.has('altera_restored_drafts'), false);
+    assert.equal(a.streams[0].track.stops, 1);
+});
+
+test('a microphone stream that opens after Hang up is released without starting the call', async () => {
+    const permission = deferred(), a = integrated({call: true, permission: permission.promise});
+    const starting = a.sandbox.toggleCall();
+    await a.sandbox.toggleCall();
+    permission.resolve(); await starting;
+    assert.equal(a.streams[0].track.stops, 1);
+    assert.equal(a.nodes.length, 0);
+    assert.equal(a.elements.get('callBtn').textContent, 'Call');
 });
 
 test('background listener finishes the WAV before engine cleanup and keeps its transcript for review', async () => {

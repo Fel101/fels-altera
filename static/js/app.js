@@ -10,8 +10,6 @@ let isStreaming = false;
 // ============================================================
 let voiceEnabled = false;       // User preference for TTS playback
 let isRecording = false;        // Currently recording mic input
-let mediaRecorder = null;       // MediaRecorder instance
-let audioChunks = [];           // Collected audio chunks during recording
 let analyser = null;            // Web Audio API analyser for waveform
 let animationId = null;         // Animation frame ID for waveform drawing
 let connectionState = 'checking';
@@ -20,6 +18,8 @@ let recordingStarting = false;
 let voiceTranscribing = false;
 let voiceCapture = null;
 let voiceActivity = null;
+let callSession = null;
+let callTranscriptionReady = false;
 let messageLoadRun = 0;
 let healthInterval, connectionInterval;
 let providerLoadRun = 0, modelLoadRun = 0, providerRevision = 0, workspaceReadRun = 0, fetchedReadRun = 0;
@@ -177,6 +177,7 @@ async function initVoiceLayer() {
         
         if (!res.ok) throw new Error(data.error || 'Voice status is unavailable');
         voiceEnabled = Boolean(data.tts_enabled);
+        callTranscriptionReady = data.stt_available && ['cached', 'loaded'].includes(data.stt_model_state);
         document.getElementById('voiceToggle').checked = voiceEnabled;
         updateVoiceStatus(data);
         // Microphone support and local transcription are checked separately.
@@ -262,6 +263,7 @@ async function useVoiceLab() {
 }
 
 async function toggleVoiceLayer(enabled) {
+    if (!enabled && callSession) endCall('Call ended because speech output was switched off.');
     if (!enabled && voiceActivity) voiceActivity.disable('Speech output switched off');
     const previous = voiceEnabled, toggle = document.getElementById('voiceToggle');
     toggle.disabled = true;
@@ -292,10 +294,99 @@ async function toggleVoiceLayer(enabled) {
 // Microphone Recording (Phase 3)
 // ============================================================
 
+function voiceContext() {
+    return {sessionId: currentSessionId,
+        datasetEpoch: typeof AlteraAPI !== 'undefined' ? AlteraAPI.epoch : null,
+        companionId: typeof Companion !== 'undefined' ? Companion.active?.id : null};
+}
+
+function showCallStatus(message = '') {
+    const button = document.getElementById('callBtn');
+    const status = document.getElementById('callStatus');
+    if (button) button.textContent = callSession ? 'Hang up' : 'Call';
+    if (status) {
+        status.textContent = message;
+        status.hidden = !message;
+    }
+}
+
+function syncCall() {
+    callSession?.activity.setCallState(speechAudio ? 'speaking'
+        : isStreaming || recordingStarting || voiceTranscribing ? 'processing' : 'listening');
+}
+
+async function toggleCall() {
+    if (callSession) { endCall(); return; }
+    await startCall();
+}
+
+async function startCall() {
+    if (!currentSessionId) { showCallStatus('Open a saved conversation to start a call.'); return; }
+    if (!voiceEnabled || !callTranscriptionReady || typeof VoiceActivity === 'undefined') {
+        showCallStatus('Turn on Voice and install the local microphone models in Setup to start a call.');
+        return;
+    }
+    if (isStreaming || isRecording || recordingStarting || voiceTranscribing || pendingForSession()) {
+        showCallStatus('Finish the current recording or reply before starting a call.');
+        return;
+    }
+    stopSpeech();
+    voiceActivity?.disable('Automatic interruption is available again after the call.');
+    const mic = document.getElementById('micBtn');
+    const call = {micWasDisabled: mic.disabled, requestId: null};
+    call.activity = VoiceActivity.create({
+        call: true, getContext: voiceContext,
+        onState: state => {
+            if (callSession !== call) return;
+            if (!state.enabled) { endCall(state.message); return; }
+            showCallStatus(state.message);
+        },
+        onSpeech: handoff => startRecording({...handoff, call}),
+        onSilence: () => {
+            if (voiceCapture?.call === call) stopRecording();
+        },
+    });
+    callSession = call;
+    mic.disabled = true;
+    showCallStatus('Opening the microphone for your call.');
+    syncCall();
+    if (!await call.activity.enable() && callSession === call) endCall('The microphone could not start. Try Call again.');
+}
+
+function endCall(reason = 'Call ended.', {review = false} = {}) {
+    const call = callSession;
+    if (!call) return;
+    callSession = null;
+    const capture = voiceCapture;
+    if (capture?.call === call) {
+        if (review) {
+            capture.reviewOnly = true;
+            if (isRecording) stopRecording();
+        } else {
+            capture.cancelled = true;
+            capture.sttController?.abort();
+            forgetVoiceTranscript(capture);
+            cancelAutomaticRecording();
+        }
+    }
+    call.activity.destroy();
+    suppressSpeech(call.requestId || activeChatTurn?.id);
+    if (call.requestId && activeChatTurn?.id === call.requestId && typeof ChatControls !== 'undefined') {
+        void ChatControls.stop(call.requestId);
+    }
+    document.getElementById('micBtn').disabled = call.micWasDisabled || voiceTranscribing;
+    showCallStatus(reason);
+}
+
 async function toggleAutoInterruption(enabled) {
     const toggle = document.getElementById('autoInterruptToggle');
     const status = document.getElementById('autoInterruptStatus');
     if (!enabled) { voiceActivity?.disable('Off. Use the microphone button to interrupt manually.'); return; }
+    if (callSession) {
+        toggle.checked = false;
+        status.textContent = 'Your call already listens for interruptions.';
+        return;
+    }
     if (!voiceEnabled || typeof VoiceActivity === 'undefined') {
         toggle.checked = false;
         status.textContent = 'Enable speech output first. The microphone button remains available.';
@@ -303,9 +394,7 @@ async function toggleAutoInterruption(enabled) {
     }
     if (!voiceActivity) {
         voiceActivity = VoiceActivity.create({
-            getContext: () => ({sessionId: currentSessionId,
-                datasetEpoch: typeof AlteraAPI !== 'undefined' ? AlteraAPI.epoch : null,
-                companionId: typeof Companion !== 'undefined' ? Companion.active?.id : null}),
+            getContext: voiceContext,
             onState: state => {
                 toggle.checked = state.enabled;
                 status.textContent = state.message;
@@ -335,11 +424,14 @@ async function toggleAutoInterruption(enabled) {
 }
 
 document.addEventListener('visibilitychange', () => {
-    if (document.hidden && voiceActivity) {
+    if (document.hidden && (voiceActivity || callSession)) {
         endAutomaticRecordingForContextChange('Monitoring stopped when you switched away. Enable it again here when ready.');
     }
 });
-window.addEventListener('pagehide', () => voiceActivity?.disable('Page closed'));
+window.addEventListener('pagehide', () => {
+    if (callSession) endCall();
+    voiceActivity?.disable('Page closed');
+});
 
 function configureVoiceNotes() {
     if (typeof VoiceNotes === 'undefined') return;
@@ -368,6 +460,7 @@ function openPresence() {
 }
 
 async function openVoiceNotes() {
+    if (callSession) { showReplyNotice('Hang up before opening voice notes.'); return; }
     if (isRecording || recordingStarting || voiceTranscribing) {
         showReplyNotice('Finish the current microphone recording before opening voice notes.');
         return;
@@ -406,6 +499,7 @@ async function sendReviewedVoiceNote(payload) {
 }
 
 function endAutomaticRecordingForContextChange(reason = 'The conversation changed. Review the recording before sending.') {
+    if (callSession) endCall(voiceCapture?.call === callSession ? reason : 'Call ended.', {review: true});
     if (voiceCapture?.activityCapture) {
         voiceCapture.reviewOnly = true;
         if (isRecording) stopRecording();
@@ -420,18 +514,21 @@ function cancelAutomaticRecording(reason) {
     clearTimeout(capture.limitTimer);
     releaseVoiceCapture(capture);
     capture.activityCapture.cancel();
-    capture.stream?.getTracks().forEach(track => track.stop());
+    if (!capture.call) capture.stream?.getTracks().forEach(track => track.stop());
     capture.audioContext?.close().catch(() => {});
     if (animationId) cancelAnimationFrame(animationId);
     animationId = null;
-    document.getElementById('micBtn').classList.remove('recording');
+    const mic = document.getElementById('micBtn');
+    mic.classList.remove('recording');
+    mic.title = 'Click to record voice';
     document.getElementById('statusText').classList.remove('recording');
     document.getElementById('statusText').textContent = connectionStatusText();
     document.getElementById('waveformCanvas').classList.add('hidden');
-    showReplyNotice(reason || 'Automatic recording stopped. Use the microphone button to try again.');
+    if (!capture.cancelled) showReplyNotice(reason || 'Automatic recording stopped. Use the microphone button to try again.');
 }
 
 async function toggleRecording() {
+    if (callSession) return;
     if (isRecording) {
         stopRecording();
     } else {
@@ -458,7 +555,10 @@ async function offerFailedVoiceRecording(capture, audioBlob) {
 }
 
 async function startRecording(handoff = null) {
-    if (recordingStarting || isRecording || voiceTranscribing) { handoff?.capture?.cancel(); return; }
+    if ((handoff?.call || null) !== callSession || recordingStarting || isRecording || voiceTranscribing) {
+        if (!handoff?.call) handoff?.capture?.cancel();
+        return false;
+    }
     if (voiceActivity && !handoff) voiceActivity.suspend('Recording a message');
     const turn = activeChatTurn;
     const pending = pendingForSession();
@@ -466,12 +566,12 @@ async function startRecording(handoff = null) {
         sessionId: currentSessionId,
         datasetEpoch: typeof AlteraAPI !== 'undefined' ? AlteraAPI.epoch : null,
         companionId: typeof Companion !== 'undefined' ? Companion.active?.id : null,
-        turn, activityCapture: handoff?.capture, chunks: [],
+        turn, activityCapture: handoff?.capture, call: handoff?.call, chunks: [],
     };
     capture.done = new Promise(resolve => { capture.resolveDone = resolve; });
     // Do this in the microphone click, before permission or device setup can await.
     suppressSpeech(turn?.id || pending?.request_id);
-    capture.stopped = typeof ChatControls !== 'undefined'
+    capture.stopped = typeof ChatControls !== 'undefined' && (!capture.call || turn || pending)
         ? ChatControls.stop(turn?.id || pending?.request_id) : Promise.resolve(!turn && !pending);
     recordingStarting = true;
     voiceCapture = capture;
@@ -495,11 +595,11 @@ async function startRecording(handoff = null) {
         analyser.fftSize = 256;
         source.connect(analyser);
         
-        // Setup MediaRecorder
+        let recorder;
         if (handoff?.capture) {
             capture.activityCapture = handoff.capture;
             capture.mimeType = 'audio/wav';
-            mediaRecorder = {stream, start() {}, stop() {
+            recorder = {stream, start() {}, stop() {
                 const blob = handoff.capture.finish();
                 this.ondataavailable?.({data: blob});
                 Promise.resolve().then(() => this.onstop?.());
@@ -513,19 +613,18 @@ async function startRecording(handoff = null) {
                 error.name = 'NotSupportedError';
                 throw error;
             }
-            mediaRecorder = new MediaRecorder(stream, {mimeType});
-            capture.mimeType = mediaRecorder.mimeType || mimeType;
+            recorder = new MediaRecorder(stream, {mimeType});
+            capture.mimeType = recorder.mimeType || mimeType;
         }
-        capture.recorder = mediaRecorder;
-        audioChunks = capture.chunks;
+        capture.recorder = recorder;
         
-        mediaRecorder.ondataavailable = (event) => {
+        recorder.ondataavailable = (event) => {
             if (event.data.size > 0) {
                 capture.chunks.push(event.data);
             }
         };
         
-        mediaRecorder.start();
+        recorder.start();
         isRecording = true;
         capture.limitTimer = setTimeout(() => {
             if (voiceCapture === capture && isRecording) stopRecording();
@@ -547,15 +646,15 @@ async function startRecording(handoff = null) {
         
     } catch (err) {
         handoff?.capture?.cancel();
-        capture.stream?.getTracks().forEach(track => track.stop());
+        if (!capture.call) capture.stream?.getTracks().forEach(track => track.stop());
         capture.audioContext?.close().catch(() => {});
         isRecording = false;
-        mediaRecorder = null;
         releaseVoiceCapture(capture);
         document.getElementById('micBtn').classList.remove('recording');
         document.getElementById('statusText').classList.remove('recording');
         document.getElementById('waveformCanvas').classList.add('hidden');
         console.error('Microphone recording could not start:', err);
+        if (capture.call) return false;
         {
             const message = {
                 NotAllowedError: 'Microphone access was blocked. Check this site’s microphone permission and try again.',
@@ -572,17 +671,19 @@ async function startRecording(handoff = null) {
 }
 
 function stopRecording() {
-    if (!mediaRecorder || !isRecording) return;
+    if (!isRecording) return;
     const capture = voiceCapture;
     clearTimeout(capture.limitTimer);
     const recorder = capture.recorder;
     voiceTranscribing = true;
+    if (capture.call) capture.sttController = new AbortController();
     document.getElementById('micBtn').disabled = true;
 
     recorder.onstop = async () => {
         // Stop all tracks
-        recorder.stream.getTracks().forEach(track => track.stop());
+        if (!capture.call) recorder.stream.getTracks().forEach(track => track.stop());
         capture.audioContext.close().catch(() => {});
+        if (capture.cancelled) return;
         
         // Create audio blob from chunks
         const audioBlob = new Blob(capture.chunks, { type: capture.mimeType || 'audio/webm' });
@@ -606,8 +707,10 @@ function stopRecording() {
         try {
             const res = await fetch('/api/voice/stt', {
                 method: 'POST',
-                body: formData
+                body: formData,
+                signal: capture.sttController?.signal,
             });
+            if (capture.cancelled) return;
             
             if (!res.ok) {
                 let code = '';
@@ -627,6 +730,7 @@ function stopRecording() {
             }
             
             const data = await res.json();
+            if (capture.cancelled) return;
             
             if (data.text && data.text.trim()) {
                 transcribed = true;
@@ -637,6 +741,7 @@ function stopRecording() {
             }
             
         } catch (err) {
+            if (capture.cancelled) return;
             if (err.replyState !== 'interrupted') console.error('STT error:', err);
             showReplyNotice(err.replyState === 'interrupted' ? err.message : `Voice message failed: ${err.message}`);
             if (!transcribed) await offerFailedVoiceRecording(capture, audioBlob);
@@ -648,7 +753,7 @@ function stopRecording() {
     capture.finishing = true;
     try { recorder.stop(); }
     catch (error) {
-        capture.stream?.getTracks().forEach(track => track.stop());
+        if (!capture.call) capture.stream?.getTracks().forEach(track => track.stop());
         capture.audioContext?.close().catch(() => {});
         document.getElementById('waveformCanvas').classList.add('hidden');
         capture.activityCapture?.cancel();
@@ -679,7 +784,7 @@ function releaseVoiceCapture(capture) {
     voiceTranscribing = false;
     capture.resolveDone?.();
     voiceCapture = null;
-    document.getElementById('micBtn').disabled = false;
+    document.getElementById('micBtn').disabled = Boolean(callSession);
     updateSendButton(isStreaming);
 }
 
@@ -740,6 +845,7 @@ async function preserveVoiceTranscript(capture, text, reason) {
 }
 
 async function submitVoiceTranscript(capture, text) {
+    if (capture.cancelled) return;
     cacheVoiceTranscript(capture, text);
     if (capture.reviewOnly) {
         await preserveVoiceTranscript(capture, text, 'Recording ended when you switched away. Review it before sending.');
@@ -754,7 +860,9 @@ async function submitVoiceTranscript(capture, text) {
         const result = await Promise.race([
             capture.turn.finished,
             capture.stopped.then(stopped => stopped ? capture.turn.finished : {stopFailed: true}),
+            capture.done,
         ]);
+        if (capture.cancelled) return;
         if (result.stopFailed || !['saved', 'interrupted'].includes(result.terminal)) {
             await preserveVoiceTranscript(capture, text, 'The previous reply could not be confirmed as stopped.');
             return;
@@ -781,7 +889,9 @@ async function submitVoiceTranscript(capture, text) {
     releaseVoiceCapture(capture);
     updateSendButton(true);
     try {
-        const reply = runChatStream({session_id: recordingSession(capture), dataset_epoch: capture.datasetEpoch, message: text});
+        const requestId = capture.call ? crypto.randomUUID() : undefined;
+        if (capture.call) capture.call.requestId = requestId;
+        const reply = runChatStream({request_id: requestId, session_id: recordingSession(capture), dataset_epoch: capture.datasetEpoch, message: text});
         // The durable request replaces the temporary transcript before transport can fail.
         if (pendingForSession(recordingSession(capture))) forgetVoiceTranscript(capture);
         await reply;
@@ -910,7 +1020,8 @@ function playNextClip() {
             if (speechAudio !== next) return;
             console.warn('TTS playback failed:', err);
             speechBlocked = true;
-            stopSpeech();             // e.g. autoplay was blocked: the Replay button plays on a click
+            if (callSession) endCall('Call ended because audio could not play. Try Replay, then start a new call.');
+            else stopSpeech();       // e.g. autoplay was blocked: the Replay button plays on a click
         });
     }
 }
@@ -1046,6 +1157,7 @@ function updateCompanionState() {
     const state = speechAudio ? 'speaking' : (isStreaming ? 'thinking' : 'idle');
     document.documentElement.dataset.companion = state;
     setAvatarTyping(state === 'thinking');
+    if (callSession) syncCall();
 }
 
 // ============================================================
@@ -2254,6 +2366,7 @@ const MainUI = (() => {
     }
     const owner = AlteraPage.component('main-page', {
         stop() {
+            if (callSession) endCall();
             providerLoadRun++; modelLoadRun++; workspaceReadRun++; fetchedReadRun++;
             for (const controller of requests) controller.abort();
             for (const [timer, repeat] of timers) repeat ? clearInterval(timer) : clearTimeout(timer); timers.clear();
@@ -2313,7 +2426,7 @@ const MainUI = (() => {
     });
 })();
 // Own public main-page actions; lifecycle stop/save hooks keep their raw functions.
-for (const name of ['checkConnection', 'initVoiceLayer', 'useVoiceLab', 'toggleVoiceLayer', 'toggleAutoInterruption', 'openVoiceNotes', 'sendReviewedVoiceNote',
+for (const name of ['checkConnection', 'initVoiceLayer', 'useVoiceLab', 'toggleVoiceLayer', 'toggleAutoInterruption', 'toggleCall', 'openVoiceNotes', 'sendReviewedVoiceNote',
     'toggleRecording', 'startRecording', 'fallbackTTS', 'setTheme', 'setAccentColor', 'toggleDiscreet', 'toggleSidebar', 'exportData', 'clearAllData',
     'loadProviderSettings', 'onProviderChange', 'refreshModels', 'onModelChange', 'testProviderConnection', 'applyProviderModel',
     'sendMessage', 'resumePendingTurn', 'runChatStream', 'toggleToolDrawer', 'switchToolTab', 'refreshWorkspaceFiles', 'selectWorkspaceFile',

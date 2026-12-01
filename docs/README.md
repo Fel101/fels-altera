@@ -80,6 +80,7 @@ Images can be up to 8 MiB, 4 megapixels and 4096 pixels per side. Screen capture
 | --- | --- |
 | Hear replies | Start Voice Lab and choose **Use Voice Lab for speech**, or install Altera's local Kokoro voice. [Voice](VOICE.md#a-local-voice) |
 | Talk instead of type | Allow the microphone in your browser and install the local speech-recognition model. **Voice notes** lets you review a recording and its transcript before sending. [Microphone and voice notes](VOICE.md) |
+| Talk hands-free | Turn on Voice, then choose **Call** below the chat. Speak, pause, and the reply plays; talk over it to interrupt. **Hang up** releases the microphone. [Call a companion](VOICE.md#call-a-companion) |
 | Give them a face | Open their settings on Home to add a picture or have NPC Forge paint one. [Portraits](PORTRAITS.md) |
 | Ask a companion for a picture in chat | Set up ComfyUI, open a companion with a portrait, and use the camera button. [Avatars and pictures](AVATARS.md) |
 | Chat from your phone | Follow the private Tailscale setup on your PC and phone. [Android and Tailscale](ANDROID_TAILSCALE.md) |

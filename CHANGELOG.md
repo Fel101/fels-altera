@@ -2,6 +2,34 @@
 
 What changed in each version of Altera, for the people using it. The version is shown at the bottom of Settings.
 
+## 1.1.0 (2026-11-30)
+
+Talk hands-free, bring chats over from SillyTavern, read a card in another language, ask about a screenshot, and a
+chat that fits a phone.
+
+- **Call.** Choose **Call** below the chat to talk hands-free. Speak, pause for about a second, and Altera transcribes
+  your words on this PC, sends them and plays the reply. Talk over a reply to interrupt it. **Hang up** releases the
+  microphone. It needs Voice on and the local microphone models from Setup. Headphones help with speaker echo.
+  [Call a companion](docs/VOICE.md#call-a-companion)
+- **Chats.** The new **Chats** button opens a companion's saved conversations, so you can go back to an earlier one. It
+  also exports a conversation as a SillyTavern chat file and imports a SillyTavern solo chat as a new conversation, after
+  showing what it will import and what it will skip. On a phone, Chats is in the menu.
+  [Move a chat between Altera and SillyTavern](docs/README.md#move-a-chat-between-altera-and-sillytavern)
+- **Card text in another language.** In an imported character's settings on Home, **Card text** shows the card's
+  description, personality and greeting, and **Show translation** asks your chat model for one of eight languages. The
+  translation is for reading only: chat still uses the card as written.
+  [Reading a card in another language](docs/CHARACTERS.md#reading-a-card-in-another-language)
+- **Ask about a screenshot.** Paste, choose or capture one screenshot and ask about it. A vision model sees the picture
+  with its metadata removed. For a text-only model, Altera reads the text on this PC first, and you review it before
+  it is sent. [Ask about a screenshot](docs/README.md#ask-about-a-screenshot)
+- **The chat fits a phone.** At 360 to 480 pixels wide, the chat header keeps its buttons, **Leave kids view** stays a
+  readable button, and the message box keeps room to type.
+- **Tighter limits on the model's tools.** A reply stops after three rounds of tool use and four calls in a round, reading a web
+  page follows each redirect itself and checks the new address before connecting, and the workspace drawer refuses Windows stream names and aliased paths.
+- The README opens with a short demo of adding a starter and chatting.
+- [How Altera keeps things safe](docs/SAFETY.md#local-access-and-data) says that programs on this PC pass the browser
+  request check on purpose.
+
 ## 1.0.1 (2026-11-27)
 
 Fixes after 1.0.0, a safer Setup, and an easier first chat.

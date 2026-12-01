@@ -26,6 +26,9 @@ who keeps notes and memories. A chat model is all you need to start. Voices, pic
 | A companion with their own background, notes and memories | **Write a companion** or use **Add someone → Meet someone new** with NPC Forge. [Companions](COMPANIONS.md) |
 | A chat for a child | Open a pal's **Settings** on Home and choose **Set up kids mode…**. [Kids mode](KIDS_MODE.md) |
 
+To delete someone, open their **Settings** on Home and choose **Delete** at the bottom. Their chats, notes, memories and
+pictures in Altera go with them.
+
 ## Use chat, memories and saved moments
 
 - **Stop** ends a reply in progress. You can review any partial text. **Regenerate** keeps the old answer until a new

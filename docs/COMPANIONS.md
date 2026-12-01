@@ -52,10 +52,11 @@ messages. Your complete conversation stays visible. If the notes update fails, A
 Altera can reuse an everyday picture from your companion's gallery when it fits the scene. Pictures made with
 **Picture of us** stay with that conversation and are left out of automatic reuse. [Avatars and pictures](AVATARS.md)
 
-## Remove a companion
+## Delete a companion
 
-In **Settings → People & photos**, choose **Manage companions and pictures**. Use **Remove** to delete that
-companion's chats, memories, notes and pictures. Wait for any current reply or picture to finish, or use Stop when
+On **Home**, choose **Settings** under the companion, then **Delete** at the bottom and **Delete for good**. In a chat,
+**Settings → People & photos → Delete** does the same. It deletes that companion's chats, memories, notes and pictures
+in Altera, and it cannot be undone. Wait for any current reply or picture to finish, or use Stop when
 available, before retrying. Their original character in NPC Forge stays there.
 
 **Delete all conversations** clears conversations and saved memories for everyone in Altera while keeping

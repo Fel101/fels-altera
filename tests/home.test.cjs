@@ -57,7 +57,8 @@ const IDS = ['homeStatus', 'homeContinue', 'homeContinuePortrait', 'homeContinue
     'companionPeeve', 'companionStatus', 'companionCancel', 'companionSubmit',
     'palSettingsVoiceRow', 'palSettingsRepliesRow', 'palSettingsTemperature', 'palSettingsLength', 'palSettingsRepliesHint',
     'palSettingsPersonaRow', 'palSettingsAbout', 'palSettingsTraits', 'palSettingsTone', 'palSettingsFormality',
-    'palSettingsHumor', 'palSettingsEmojis', 'palSettingsInterests', 'palSettingsQuirks'];
+    'palSettingsHumor', 'palSettingsEmojis', 'palSettingsInterests', 'palSettingsQuirks',
+    'palSettingsDeleteRow', 'palSettingsDeleteText', 'palSettingsDelete', 'palSettingsDeleteKeep', 'palSettingsDeleteYes'];
 
 function page() {
     const byId = Object.fromEntries(IDS.map(id => [id, new Element(/Button|ShowAll|MakePal|Cancel|Create|Save/.test(id) ? 'button' : 'div')]));
@@ -126,7 +127,7 @@ function server({library = LIBRARY, character = CHARACTER, portrait = PAL_PORTRA
                  settings = {id: 'pal-pip-2b', name: 'Pip', vibe: 'sunny', vibe_label: 'Sunny', voice: 'am_adam', features: {memory: false, notes: true, story: false, presence: false}},
                  writtenSettings = {id: 'cpt-mira-1a', name: 'Mira', age: 34, gender: 'female', voice: '', features: {memory: true, notes: true, story: true, presence: true},
                      bio: 'A cartographer.', hobbies: ['maps'], speech: '', demeanor: '', quirk: '', goal: '', peeve: ''},
-                 written = 201,
+                 written = 201, remove = 200,
                  replies = {own: {temperature: null, max_tokens: null}, app: {temperature: 0.85, max_tokens: 1024}}, repliesStatus = 200} = {}) {
     const calls = [];
     const reply = (code, payload) => ({ok: code < 400, status: code, json: async () => payload});
@@ -164,6 +165,11 @@ function server({library = LIBRARY, character = CHARACTER, portrait = PAL_PORTRA
         if (url.startsWith('/api/people/') && url.endsWith('/replies')) {
             if (init.method === 'PUT') replies = {...replies, own: {...replies.own, ...JSON.parse(init.body)}};
             return reply(repliesStatus, repliesStatus < 400 ? replies : {error: 'Temperature must be from 0 to 2.'});
+        }
+        if (url.startsWith('/api/companions/') && init.method === 'DELETE') {
+            if (remove >= 400) return reply(remove, {error: 'Wait for the reply to finish, then delete them.'});
+            body = {...body, people: body.people.filter(person => url !== `/api/companions/${encodeURIComponent(person.id)}`)};
+            return reply(200, {status: 'ok', photos_removed: 0, chats_removed: 1, memories_removed: 0});
         }
         if (url.startsWith('/api/companions/') && !url.includes('/open') && !url.includes('/notes') && !url.includes('/status')) {
             return reply(200, init.method === 'PUT' ? {...writtenSettings, ...JSON.parse(init.body)} : writtenSettings);
@@ -568,6 +574,67 @@ test('a pal takes a portrait from NPC Forge\'s library: only characters with a p
     assert.equal(byId.palSettingsDialog.open, true);
     assert.equal(byId.palSettingsPortraitFrom.textContent, "Mara Bell's portrait from NPC Forge's library is in.");
     assert.equal(byId.palSettingsPortraitLife.hidden, false);                      // it can be brought to life
+});
+
+test('Delete is at the bottom of everyone\'s settings, asks once more, and then deletes them', async () => {
+    const {doc, byId} = page();
+    const {fetchImpl, calls} = server();
+    const home = load().start({doc, fetchImpl, navigate() {}, wait: async () => {}});
+    await home.loaded;
+    await settingsButton(byId).click();
+    await settle();
+    assert.equal(byId.palSettingsDelete.textContent, 'Delete Pip…');
+    assert.equal(byId.palSettingsDelete.hidden, false);
+    assert.equal(byId.palSettingsDeleteYes.hidden, true);
+    assert.equal(byId.palSettingsDeleteText.textContent, 'Removes Pip from Altera, with their chats, notes, memories and pictures.');
+    const deletes = () => calls.filter(call => call.method === 'DELETE' && call.url.startsWith('/api/companions/'));
+    await byId.palSettingsDelete.click();                                        // the first press only asks
+    assert.equal(byId.palSettingsDelete.hidden, true);
+    assert.equal(byId.palSettingsDeleteKeep.hidden, false);
+    assert.equal(byId.palSettingsDeleteYes.hidden, false);
+    assert.equal(byId.palSettingsDeleteText.textContent,
+        'Delete Pip for good? Their chats, notes, memories and pictures in Altera go too. This cannot be undone.');
+    assert.equal(deletes().length, 0);
+    await byId.palSettingsDeleteKeep.click();                                    // Keep them goes back
+    assert.equal(byId.palSettingsDelete.hidden, false);
+    assert.equal(byId.palSettingsDeleteYes.hidden, true);
+    assert.equal(deletes().length, 0);
+    await byId.palSettingsDelete.click();
+    await byId.palSettingsDeleteYes.click();
+    await settle();
+    assert.deepEqual(deletes().map(call => call.url), ['/api/companions/pal-pip-2b']);
+    assert.equal(byId.palSettingsDialog.open, false);
+    assert.equal(home.state.editing, null);
+    assert.equal(settingsButton(byId), undefined);                               // Home is read again, without Pip
+    assert.equal(byId.homeStatus.textContent, 'Deleted Pip.');
+});
+
+test('a character keeps its card file, an NPC Forge companion its Forge copy, and a refused delete says why', async () => {
+    const {doc, byId} = page();
+    const vale = {id: 'chr-vale-4d', name: 'Captain Vale', kind: 'character', messages: 2, last_at: ''};
+    const everyone = {people: [...people, vale], counts: {pal: 1, character: 1, companion: 2}, last: people[0]};
+    const {fetchImpl} = server({body: everyone, remove: 409, writtenSettings: {id: 'mara-1a', name: 'Mara', written: false, voice: ''}});
+    const home = load().start({doc, fetchImpl, navigate() {}, wait: async () => {}});
+    await home.loaded;
+    await settingsButton(byId, 'Captain Vale').click();
+    await settle();
+    await byId.palSettingsDelete.click();
+    assert.match(byId.palSettingsDeleteText.textContent,
+        /^Delete Captain Vale for good\? .* This cannot be undone\. Your card file is not touched, so you can import it again\.$/);
+    await byId.palSettingsDeleteYes.click();
+    await settle();
+    assert.equal(byId.palSettingsStatus.textContent, 'Wait for the reply to finish, then delete them.');
+    assert.equal(byId.palSettingsDialog.open, true);                             // nothing was deleted, so nothing closes
+    assert.equal(byId.palSettingsDeleteYes.hidden, false);
+    assert.equal(byId.palSettingsDeleteYes.disabled, false);                     // it can be tried again
+    assert.equal(byId.palSettingsSave.disabled, false);
+    assert.ok(settingsButton(byId, 'Captain Vale'));
+    await settingsButton(byId, 'Mara').click();
+    await settle();
+    assert.equal(byId.palSettingsDelete.hidden, false);                          // a fresh dialog starts on the first step
+    assert.equal(byId.palSettingsDeleteYes.hidden, true);
+    await byId.palSettingsDelete.click();
+    assert.match(byId.palSettingsDeleteText.textContent, /This cannot be undone\. NPC Forge's copy is not touched\.$/);
 });
 
 test('an unavailable NPC Forge library tells the user how to connect', async () => {

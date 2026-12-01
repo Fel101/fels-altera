@@ -155,6 +155,9 @@
     cursor: pointer;
 }
 .companion-btn:hover { border-color: var(--accent); background: var(--bg-hover); }
+.companion-btn[hidden] { display: none; }
+.companion-btn.danger { background: transparent; color: var(--error); border-color: rgba(248, 113, 113, 0.3); }
+.companion-btn.danger:hover { background: rgba(248, 113, 113, 0.1); border-color: var(--error); }
 .avatar-summary { display: flex; align-items: center; gap: 12px; font-size: 0.85rem; color: var(--text-secondary); }
 .avatar-summary img {
     width: 48px;

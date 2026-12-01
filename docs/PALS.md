@@ -52,7 +52,8 @@ opened the change is picked up. A file that no
 longer parses, or breaks the same hard content rules as every avatar card, is ignored and the pal stays as it was.
 `avatar.json` beside it is the copy the rest of Altera reads (`"kind": "pal"`).
 
-Backups and restore include each pal along with their chat. To delete a pal, use **Remove**.
+Backups and restore include each pal along with their chat. To delete a pal, open their **Settings** on Home and choose
+**Delete** at the bottom.
 
 A pal starts with their initial in place of a portrait. In their settings on Home, add a picture or ask NPC Forge
 to paint and animate a portrait. [Portraits](PORTRAITS.md)

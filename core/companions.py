@@ -228,7 +228,7 @@ def remove(avatar_id, memory_manager=None) -> dict:
         chats = ds.list_avatar_sessions(avatar_id)
         with closing(ds._connect()) as conn:
             if conn.execute("SELECT 1 FROM chat_turns t JOIN sessions s ON s.id=t.session_id WHERE s.avatar_id=? AND t.status IN ('sending','streaming')", (avatar_id,)).fetchone():
-                raise CompanionError('Wait for the reply to finish before removing this companion.', 409)
+                raise CompanionError('Wait for the reply to finish, then delete them.', 409)
         if memory_manager is None:
             from core.memory import memory_manager
         store = memory_manager.store

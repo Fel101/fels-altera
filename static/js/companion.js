@@ -113,12 +113,12 @@ async function refreshAvatars() {
         if (!companionOwner.active) return;
         console.warn('Could not load avatars:', err);
     }
-    renderAvatarSummary();
     applyActiveAvatar();
 }
 
 function applyActiveAvatar() {
     if (!companionOwner.active) return;
+    renderAvatarSummary();                  // Settings names who Delete is for, so it follows every change of person
     if (typeof ScreenshotQuestions !== 'undefined') ScreenshotQuestions.contextChanged();
     const active = Companion.active;
     window.companionPortraitUrl = active ? portraitUrl(active.id) : null;
@@ -153,6 +153,11 @@ function renderAvatarSummary() {
     if (!box) return;
     box.replaceChildren();
     const active = Companion.active;
+    const remove = document.getElementById('avatarDelete');
+    if (remove) {
+        remove.hidden = !active;                                      // the kids view has no Settings, and the server refuses it there
+        remove.textContent = active ? `Delete ${active.name}…` : 'Delete…';
+    }
     if (!active) {
         box.append(h('span', { text: 'No one here yet. Make a pal or write a companion on Home.' }));
         return;
@@ -207,7 +212,7 @@ function renderAvatarGrid() {
                 a.age_checked ? h('span', { class: 'badge', text: 'Age checked' }) : null),
             h('div', { class: 'card-actions' },
                 isActive ? null : h('button', { class: 'primary', text: 'Open chat', onclick: () => { closeAvatarModal(); switchCompanion(a.id); } }),
-                h('button', { text: 'Remove', onclick: () => deleteAvatar(a) }))));
+                h('button', { text: 'Delete', onclick: () => deleteAvatar(a) }))));
     }
 }
 
@@ -365,8 +370,13 @@ async function activateAvatar(id) {
     }
 }
 
+function deleteActiveAvatar() {
+    if (Companion.active) return deleteAvatar(Companion.active);
+}
+
 async function deleteAvatar(avatar) {
-    if (!window.confirm(`Remove ${avatar.name} for good? Their chat, notes, memories and pictures are deleted. NPC Forge's copy is not touched.`)) return;
+    if (!window.confirm(`Delete ${avatar.name} for good? Their chats, notes, memories and pictures in Altera go too. This cannot be undone. `
+        + "NPC Forge's copy and your card files are not touched.")) return;
     try {
         await cApi(`/api/companions/${avatar.id}`, { method: 'DELETE' });
         await refreshAvatars();
@@ -383,7 +393,9 @@ async function deleteAvatar(avatar) {
             }
         }
     } catch (err) {
-        setAvatarHint(err.message, true);
+        const overlay = document.getElementById('avatarOverlay');
+        if (overlay && overlay.style.display === 'flex') setAvatarHint(err.message, true);
+        else if (companionOwner.active) window.alert(`${avatar.name} was not deleted. ${err.message}`);   // asked from Settings
     }
 }
 
@@ -716,7 +728,7 @@ const companionOwner = AlteraPage.component('avatar-photos', {
 // Preserve the existing classic-script/inline-handler API while owning the
 // complete action, rather than only its shared JSON request.
 for (const name of ['refreshAvatars', 'openAvatarModal', 'closeAvatarModal', 'loadForge', 'loadPremade', 'importPremadeItem', 'importAllPremade',
-    'importAvatar', 'activateAvatar', 'deleteAvatar', 'refreshImagegenStatus', 'loadPhotoCard', 'togglePhotoBar', 'requestPhoto', 'openPhotoGallery', 'closePhotoGallery', 'initCompanion']) {
+    'importAvatar', 'activateAvatar', 'deleteAvatar', 'deleteActiveAvatar', 'refreshImagegenStatus', 'loadPhotoCard', 'togglePhotoBar', 'requestPhoto', 'openPhotoGallery', 'closePhotoGallery', 'initCompanion']) {
     window[name] = companionTracked(window[name]);
 }
 AlteraPage.ready(initCompanion);

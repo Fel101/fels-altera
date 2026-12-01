@@ -122,8 +122,8 @@ best-effort interruption/free requests on failure, but are not flushed on succes
 Altera keeps portraits and pictures in its data folder. Image services receive what they need to make and check the
 picture and may keep a copy. [How Altera keeps things safe](SAFETY.md#image-checks)
 
-**Delete all conversations** removes chat pictures and keeps the imported portraits. **Remove** deletes the companion
-and their chats, memories, notes and pictures in Altera. If a reply or a picture is in progress, wait for it or stop
+**Delete all conversations** removes chat pictures and keeps the imported portraits. **Delete**, in their settings on Home or in
+**Settings → People & photos**, deletes the companion and their chats, memories, notes and pictures in Altera. If a reply or a picture is in progress, wait for it or stop
 it before retrying. The original in NPC Forge stays there.
 
 ## Endpoints

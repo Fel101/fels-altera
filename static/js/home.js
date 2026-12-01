@@ -1396,11 +1396,60 @@
             return {changes};
         }
 
+        // ---- deleting someone: the last part of their settings, in two steps -----------------------------------------
+        function deleteNote(person) {
+            if (kindOf(person) === 'character') return ' Your card file is not touched, so you can import it again.';
+            if (state.forgeCompanion) return " NPC Forge's copy is not touched.";
+            return '';
+        }
+
+        function renderDelete(person, asking) {
+            if (!$('palSettingsDeleteRow')) return;
+            const name = person?.name || 'them';
+            $('palSettingsDelete').textContent = `Delete ${name}…`;
+            $('palSettingsDelete').hidden = asking;
+            $('palSettingsDeleteKeep').hidden = $('palSettingsDeleteYes').hidden = !asking;
+            $('palSettingsDeleteText').textContent = asking
+                ? `Delete ${name} for good? Their chats, notes, memories and pictures in Altera go too. This cannot be undone.${deleteNote(person)}`
+                : `Removes ${name} from Altera, with their chats, notes, memories and pictures.`;
+            for (const id of ['palSettingsDelete', 'palSettingsDeleteKeep', 'palSettingsDeleteYes']) $(id).disabled = false;
+        }
+
+        function askDelete() {
+            if (!state.editing) return;
+            renderDelete(state.editing, true);
+            $('palSettingsDeleteKeep').focus?.();                                // the safe choice has the focus
+        }
+
+        async function deletePerson() {
+            const person = state.editing;
+            if (!person) return;
+            for (const id of ['palSettingsDeleteKeep', 'palSettingsDeleteYes', 'palSettingsSave']) $(id).disabled = true;
+            $('palSettingsStatus').textContent = `Deleting ${person.name || 'them'}…`;
+            try {
+                await call(`/api/companions/${encodeURIComponent(person.id)}`, {method: 'DELETE'});
+            } catch (error) {
+                if (state.editing !== person) return;
+                $('palSettingsStatus').textContent = error.message || 'Could not delete them. Try again.';
+                renderDelete(person, true);
+                $('palSettingsSave').disabled = false;
+                return;
+            }
+            if (state.editing === person) {
+                state.editing = null;
+                resetCardText();
+                closeDialog('palSettingsDialog');
+            }
+            await load();
+            status(`Deleted ${person.name || 'them'}.`);
+        }
+
         async function openSettings(person) {
             const character = kindOf(person) === 'character';
             const written = kindOf(person) === 'companion';
             state.editing = person;
             resetCardText();
+            renderDelete(person, false);
             $('palSettingsStatus').textContent = 'Loading…';
             $('palSettingsSave').disabled = true;
             $('palSettingsTitle').textContent = `${person.name || (character ? 'Character' : written ? 'Companion' : 'Pal')} settings`;
@@ -1570,6 +1619,9 @@
         on('palSettingsPortraitFile', 'change', event => uploadPortrait(
             event?.target?.files?.[0] || $('palSettingsPortraitFile')?.files?.[0]));
         on('palSettingsEditCard', 'click', openEditCompanion);
+        on('palSettingsDelete', 'click', askDelete);
+        on('palSettingsDeleteKeep', 'click', () => state.editing && renderDelete(state.editing, false));
+        on('palSettingsDeleteYes', 'click', deletePerson);
         on('portraitForm', 'submit', paintPortrait);
         on('portraitClose', 'click', closePortrait);
         on('portraitDialog', 'cancel', event => { event?.preventDefault?.(); closePortrait(); });     // Escape
@@ -1633,7 +1685,7 @@
         return {state, loaded, choose, open, openMakePal, makePal, openWriteCompanion, submitCompanion, closeWriteCompanion,
                 openEditCompanion, uploadPortrait, removePortrait, openSettings, saveSettings, importCard, openKids, setKids,
                 playSample, openPortrait, paintPortrait, closePortrait, watchPortrait, stopPortrait, bringToLife,
-                stopUsingPortrait, askModel};
+                stopUsingPortrait, askModel, askDelete, deletePerson};
     }
 
     window.HomePage = Object.freeze({start, describe, kindOf});

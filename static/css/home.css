@@ -128,6 +128,10 @@
 .home-portrait-row .home-muted { margin: 0; }
 .home-buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; align-items: flex-end; }
 .home-buttons .home-field { flex: 1 1 220px; }
+.home-delete .home-muted { margin: 0; }
+.home-delete .home-buttons { margin-top: 0; }
+.home-dialog .home-danger { background: transparent; color: var(--error); border-color: rgba(248, 113, 113, .45); }
+.home-dialog .home-danger:hover:not(:disabled) { background: rgba(248, 113, 113, .12); border-color: var(--error); }
 .home-dialog textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-tertiary); color: var(--text-primary); font: inherit; font-size: 15px; resize: vertical; }
 #portraitDialog > form > p.home-muted, #portraitForge { margin: 0; }
 #portraitAskRow[hidden], #portraitDescriptionRow[hidden], .home-field#portraitFromRow[hidden] { display: none; }

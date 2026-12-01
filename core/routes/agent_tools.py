@@ -14,13 +14,16 @@ Set tools.enabled: false in config.yaml to switch the whole surface off.
 """
 
 from core.paths import DEFAULT_ROOT
-from http.client import HTTPConnection, HTTPSConnection
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import ipaddress
 import os
 import socket
-from pathlib import Path
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse, urlsplit
+import tempfile
+import threading
+import time
+from pathlib import Path, PureWindowsPath
+from urllib.error import HTTPError
+from urllib.parse import urljoin, urlparse, urlsplit
 from urllib.request import HTTPHandler, HTTPSHandler, HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from flask import Blueprint, jsonify, request
@@ -41,6 +44,13 @@ WRITABLE_SUBDIR = "workspace"
 # Files that hold credentials or private data: never readable through the web UI, wherever they sit in the tree.
 SECRET_NAMES = {"config.yaml", "config.local.yaml", "user_profile.yaml", "user_profile.local.yaml"}
 SECRET_SUFFIXES = (".env", ".db", ".sqlite", ".sqlite3", ".key", ".pem", ".pfx", ".p12")
+FILE_WRITE_LOCK = threading.Lock()
+
+
+class ToolError(ValueError):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
 
 
 def _json_error(message, status=400):
@@ -92,7 +102,17 @@ def _resolve_workspace_path(raw_path, for_writing=False):
         raise ValueError("path is required")
 
     normalized = raw_path.strip().replace("\\", os.sep).replace("/", os.sep)
-    candidate = (PROJECT_ROOT / normalized).resolve()
+    # Colons select alternate data streams on Windows. Resolve before applying the tree and secret rules.
+    windows = PureWindowsPath(normalized)
+    if any(any(char in '<>:"|?*' or ord(char) < 32 for char in part)
+           or (part not in {".", ".."} and (part.endswith((".", " ")) or PureWindowsPath(part).is_reserved()))
+           for part in windows.parts[bool(windows.anchor):]):
+        raise ValueError("path contains invalid characters")
+    lexical = PROJECT_ROOT / normalized
+    try:
+        candidate = lexical.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("path could not be resolved") from exc
 
     try:
         candidate.relative_to(PROJECT_ROOT)
@@ -103,11 +123,13 @@ def _resolve_workspace_path(raw_path, for_writing=False):
         raise ValueError("hidden/private paths are not available from the web UI")
 
     if for_writing:
-        writable_root = (PROJECT_ROOT / WRITABLE_SUBDIR).resolve()
+        writable_root = PROJECT_ROOT / WRITABLE_SUBDIR
         try:
-            candidate.relative_to(writable_root)
+            relative = candidate.relative_to(writable_root)
+            if not relative.parts or lexical != candidate or writable_root.resolve() != writable_root:
+                raise ValueError
         except ValueError as exc:
-            raise ValueError(f"the web UI can only write inside {WRITABLE_SUBDIR}/") from exc
+            raise ValueError(f"the web UI can only write to a file inside {WRITABLE_SUBDIR}/ without aliases") from exc
     elif _holds_a_secret(candidate):
         raise ValueError("that file holds private data and is not readable from the web UI")
 
@@ -154,27 +176,33 @@ def read_workspace_file():
         return denied
 
     try:
-        path = _resolve_workspace_path(request.args.get("path", ""))
+        return jsonify(read_file(request.args.get("path", "")))
+    except ToolError as exc:
+        return _json_error(str(exc), exc.status)
     except ValueError as exc:
         return _json_error(str(exc))
 
-    if not path.exists() or not path.is_file():
-        return _json_error("file not found", 404)
-    if path.stat().st_size > MAX_READ_BYTES:
-        return _json_error("file is too large to read from the web UI", 413)
 
+def read_file(raw_path):
+    path = _resolve_workspace_path(raw_path)
     try:
-        content = path.read_text(encoding="utf-8")
+        if not path.is_file():
+            raise ToolError("file not found", 404)
+        with path.open("rb") as stream:
+            raw = stream.read(MAX_READ_BYTES + 1)
+        if len(raw) > MAX_READ_BYTES:
+            raise ToolError("file is too large to read from the web UI", 413)
+        content = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     except UnicodeDecodeError:
-        return _json_error("only UTF-8 text files can be read from the web UI", 415)
+        raise ToolError("only UTF-8 text files can be read from the web UI", 415) from None
     except OSError:
-        return _json_error("could not read file", 500)
+        raise ToolError("could not read file", 500) from None
 
-    return jsonify({
+    return {
         "path": path.relative_to(PROJECT_ROOT).as_posix(),
         "content": content,
         "size": len(content.encode("utf-8")),
-    })
+    }
 
 
 @bp.route("/api/tools/file", methods=["POST"])
@@ -185,28 +213,51 @@ def write_workspace_file():
         return denied
 
     data = request.json or {}
+    if not isinstance(data, dict):
+        return _json_error("Expected a JSON object")
     try:
-        path = _resolve_workspace_path(data.get("path", ""), for_writing=True)
+        return jsonify(write_file(data.get("path"), data.get("content", "")))
+    except ToolError as exc:
+        return _json_error(str(exc), exc.status)
     except ValueError as exc:
         return _json_error(str(exc))
 
-    content = data.get("content", "")
+
+def _write_bytes(content):
     if not isinstance(content, str):
-        return _json_error("content must be text")
-    if len(content.encode("utf-8")) > MAX_WRITE_BYTES:
-        return _json_error("content is too large to write from the web UI", 413)
-
+        raise ToolError("content must be text")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-    except OSError:
-        return _json_error("could not write file", 500)
+        raw = content.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ToolError("content must be valid UTF-8 text") from None
+    if len(raw) > MAX_WRITE_BYTES:
+        raise ToolError("content is too large to write from the web UI", 413)
+    return raw
 
-    return jsonify({
-        "status": "ok",
-        "path": path.relative_to(PROJECT_ROOT).as_posix(),
-        "size": len(content.encode("utf-8")),
-    })
+
+def write_file(raw_path, content):
+    raw = _write_bytes(content)
+    with FILE_WRITE_LOCK:
+        path = _resolve_workspace_path(raw_path, for_writing=True)
+        temporary = None
+        try:
+            if path.exists() and not path.is_file():
+                raise ToolError("destination must be a file")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".altera-write-", delete=False) as output:
+                temporary = Path(output.name)
+                output.write(raw.replace(b"\n", os.linesep.encode()))
+            if _resolve_workspace_path(raw_path, for_writing=True) != path:
+                raise ToolError("The destination changed while it was being written.", 409)
+            if os.name != "nt" and path.exists():
+                temporary.chmod(path.stat().st_mode)
+            os.replace(temporary, path)
+        except OSError as exc:
+            raise ToolError("could not write file", 500) from exc
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+    return {"status": "ok", "path": path.relative_to(PROJECT_ROOT).as_posix(), "size": len(raw)}
 
 
 # ============================================================
@@ -303,21 +354,16 @@ def _check_fetch_url(url: str):
         return None, "url must be a valid http or https URL"
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         return None, "url must be http or https"
+    if parsed.username is not None or parsed.password is not None or any(ord(char) <= 32 or ord(char) == 127 for char in url):
+        return None, "url must not contain credentials, spaces or control characters"
     if not _is_reachable_address(parsed.hostname or ""):
         return None, "that address is not reachable from the web UI"
     return parsed, None
 
 
-class _GuardedRedirects(HTTPRedirectHandler):
-    """Follow redirects, but check every hop: an open redirect to 127.0.0.1 would otherwise undo the check above."""
-
-    max_redirections = MAX_REDIRECTS
-
+class _NoAutomaticRedirects(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        _, error = _check_fetch_url(newurl)
-        if error:
-            raise URLError(f"redirect refused: {error}")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        return None
 
 
 @bp.route("/api/tools/fetch", methods=["POST"])
@@ -330,30 +376,58 @@ def fetch_url():
     data = request.json or {}
     if not isinstance(data, dict) or not isinstance(data.get("url"), str):
         return _json_error("url must be text")
-    url = data["url"].strip()
-    _, error = _check_fetch_url(url)
-    if error:
-        return _json_error(error)
+    try:
+        return jsonify(fetch_page(data["url"].strip()))
+    except ToolError as exc:
+        return _json_error(str(exc), exc.status)
 
-    req = Request(url, headers={"User-Agent": "Altera-Project-Local-UI/1.0"})
+
+def fetch_page(url):
+    """Fetch only the requested resource and checked redirects, without downloading surrounding assets."""
     # Do not inherit HTTP(S)_PROXY: connecting through an ambient proxy would
     # let that proxy resolve a previously checked hostname to a private address.
-    opener = build_opener(ProxyHandler({}), _PublicHTTPHandler(), _PublicHTTPSHandler(), _GuardedRedirects())
+    opener = build_opener(ProxyHandler({}), _PublicHTTPHandler(), _PublicHTTPSHandler(), _NoAutomaticRedirects())
+    deadline = time.monotonic() + FETCH_TIMEOUT_S
     try:
-        with opener.open(req, timeout=FETCH_TIMEOUT_S) as response:
-            raw = response.read(MAX_FETCH_BYTES + 1)
-            if len(raw) > MAX_FETCH_BYTES:
-                return _json_error("response is too large to fetch from the web UI", 413)
-            charset = response.headers.get_content_charset() or "utf-8"
-            text = raw.decode(charset, errors="replace")
-            return jsonify({
-                "url": response.geturl(),
-                "status": response.status,
-                "content_type": response.headers.get("Content-Type", ""),
-                "content": text,
-                "truncated": False,
-            })
-    except HTTPError as exc:
-        return _json_error(f"fetch failed with HTTP {exc.code}", exc.code if exc.code < 500 else 502)
-    except (URLError, TimeoutError, OSError):
-        return _json_error("fetch failed", 502)
+        for hop in range(MAX_REDIRECTS + 1):
+            _, error = _check_fetch_url(url)
+            if error:
+                raise ToolError("fetch failed" if hop else error, 502 if hop else 400)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            req = Request(url, headers={"User-Agent": "Altera-Project-Local-UI/1.0"})
+            try:
+                response = opener.open(req, timeout=remaining)
+            except HTTPError as exc:
+                with exc:
+                    location = exc.headers.get("Location") or exc.headers.get("URI")
+                    if exc.code in {301, 302, 303, 307, 308} and location and hop < MAX_REDIRECTS:
+                        url = urljoin(url, location)
+                        continue
+                    raise ToolError(f"fetch failed with HTTP {exc.code}", exc.code if 400 <= exc.code < 500 else 502) from None
+            with response:
+                raw = bytearray()
+                while len(raw) <= MAX_FETCH_BYTES:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError
+                    part = response.read1(min(16384, MAX_FETCH_BYTES + 1 - len(raw)))
+                    if not part:
+                        break
+                    raw.extend(part)
+                if len(raw) > MAX_FETCH_BYTES:
+                    raise ToolError("response is too large to fetch from the web UI", 413)
+                charset = response.headers.get_content_charset() or "utf-8"
+                try:
+                    content = raw.decode(charset, errors="replace")
+                except LookupError:
+                    content = raw.decode("utf-8", errors="replace")
+                return {"url": response.geturl(), "status": response.status,
+                        "content_type": response.headers.get("Content-Type", ""),
+                        "content": content, "truncated": False}
+    except (HTTPException, OSError):
+        raise ToolError("fetch failed", 502) from None
+    except ToolError:
+        raise
+    except ValueError:
+        raise ToolError("url must be a valid http or https URL") from None

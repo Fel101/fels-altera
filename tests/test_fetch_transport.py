@@ -140,6 +140,16 @@ def test_redirect_rebinding_is_checked_at_the_next_connection(fetch_client, monk
     assert calls == {'research.example': 2, 'redirect.example': 2}
 
 
+def test_fetch_refuses_a_redirect_into_the_local_network(fetch_client, monkeypatch):
+    def resolve(host, port, *args):
+        return [answer('127.0.0.1' if host == '127.0.0.1' else PUBLIC_IP, port)]
+    redirect = b'HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1234/models\r\nContent-Length: 0\r\n\r\n'
+    attempts, _, _ = fake_network(monkeypatch, resolve, [redirect])
+    response = fetch_client.post('/api/tools/fetch', json={'url': 'http://research.example/article'})
+    assert response.status_code == 502
+    assert attempts == [(PUBLIC_IP, 80)]
+
+
 @pytest.mark.parametrize('address', ['100.64.0.1', '100.127.255.254', '127.0.0.1', '10.0.0.1',
                                       '169.254.169.254', '224.0.0.1', '::1', 'fc00::1', 'fe80::1', 'ff02::1'])
 def test_shared_and_nonpublic_destinations_are_not_reachable(address):

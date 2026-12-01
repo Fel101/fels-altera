@@ -464,17 +464,6 @@ def test_fetch_refuses_this_machine_and_the_local_network(enabled_tools_config):
     assert client.post("/api/tools/fetch", json={"url": "file:///etc/passwd"}).status_code == 400
 
 
-def test_fetch_refuses_a_redirect_into_the_local_network(monkeypatch):
-    import core.routes.agent_tools as agent_tools
-
-    handler = agent_tools._GuardedRedirects()
-    import pytest
-
-    with pytest.raises(Exception) as caught:
-        handler.redirect_request(None, None, 302, "Found", {}, "http://127.0.0.1:1234/v1/models")
-    assert "redirect refused" in str(caught.value)
-
-
 def test_a_failing_route_returns_a_real_status_and_an_object(monkeypatch):
     """`jsonify(sanitized_error_response(...))` serialised the (payload, status) TUPLE, so the client got HTTP 200
     and a JSON array `[{...}, 500]` — an error that reads as a success and whose .error is undefined."""

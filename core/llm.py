@@ -33,6 +33,10 @@ LOGGER = logging.getLogger(__name__)
 # Retry settings
 MAX_RETRIES = 3
 RETRY_DELAY_S = 2
+MAX_TOOL_ROUNDS = 3
+MAX_TOOL_CALLS = 4
+MAX_TOOL_ARGUMENTS = 80000
+TOOL_LIMIT_REPLY = "I reached the tool limit before I could finish answering."
 
 # ask(): extra tokens on top of the answer's length, so a reasoning model can think before it answers (the picture age check
 # allows 4096 for the same reason)
@@ -280,6 +284,8 @@ class LLMClient:
                 turn.check_cancelled()
             try:
                 return self._chat_once_or_with_tools(client, messages, tools=tools, tool_executor=tool_executor)
+            except InterruptedError:
+                raise
             except Exception as e:
                 last_error = e
                 if attempt < MAX_RETRIES - 1:
@@ -291,41 +297,40 @@ class LLMClient:
 
     def _chat_once_or_with_tools(self, client, messages: list[dict], tools=None, tool_executor=None) -> str:
         """Run a chat completion, executing tool calls and continuing the model turn."""
+        from core.turns import CURRENT_TURN
+        turn = CURRENT_TURN.get()
         working_messages = list(messages)
-        max_tool_rounds = 3
 
-        for _ in range(max_tool_rounds + 1):
+        for round_number in range(MAX_TOOL_ROUNDS + 1):
+            if turn:
+                turn.check_cancelled()
             kwargs = {
                 "model": self.model,
                 "messages": working_messages,
                 "temperature": self.temperature,
                 "max_tokens": self.max_tokens,
             }
-            if tools is not None:
+            if tools is not None and (tool_executor is None or round_number < MAX_TOOL_ROUNDS):
                 kwargs["tools"] = tools
             self._sampling_options(kwargs)
 
             from core.diagnostics import begin_call, record_usage
             measurement = begin_call(self, working_messages, tools)
             response = client.chat.completions.create(**kwargs)
+            if turn:
+                turn.check_cancelled()
             record_usage(measurement, getattr(response, 'usage', None))
             message = response.choices[0].message
             tool_calls = getattr(message, "tool_calls", None) or []
 
             if tool_calls and tool_executor is not None:
+                if round_number == MAX_TOOL_ROUNDS or len(tool_calls) > MAX_TOOL_CALLS:
+                    return getattr(message, "content", None) or TOOL_LIMIT_REPLY
                 working_messages.append(self._assistant_tool_message(message, tool_calls))
                 for tool_call in tool_calls:
                     name = getattr(tool_call.function, "name", "")
                     raw_arguments = getattr(tool_call.function, "arguments", "{}") or "{}"
-                    try:
-                        arguments = json.loads(raw_arguments)
-                    except json.JSONDecodeError:
-                        arguments = {"raw_arguments": raw_arguments}
-                    try:
-                        tool_output = tool_executor(name, arguments)
-                    except Exception as exc:
-                        LOGGER.exception("Tool execution failed for %s", name)
-                        tool_output = json.dumps({"error": f"Tool execution failed: {type(exc).__name__}"})
+                    tool_output = self._tool_output(tool_executor, turn, name, raw_arguments)
                     working_messages.append({
                         "role": "tool",
                         "tool_call_id": getattr(tool_call, "id", ""),
@@ -338,7 +343,30 @@ class LLMClient:
             # path and let callers handle an absent final response explicitly.
             return content or ""
 
-        return "I searched, but I could not finish composing a reliable answer from the tool results."
+        return TOOL_LIMIT_REPLY
+
+    @staticmethod
+    def _tool_output(executor, turn, name, raw_arguments):
+        if turn:
+            turn.check_cancelled()
+        try:
+            if len(raw_arguments) > MAX_TOOL_ARGUMENTS:
+                raise ValueError
+            arguments = json.loads(raw_arguments)
+            if not isinstance(arguments, dict):
+                raise ValueError
+        except (ValueError, RecursionError):
+            return '{"error":"Tool arguments must be a JSON object within the size limit."}'
+        try:
+            output = executor(name, arguments)
+        except InterruptedError:
+            raise
+        except Exception as exc:
+            LOGGER.exception("Tool execution failed")
+            output = json.dumps({"error": f"Tool execution failed: {type(exc).__name__}"})
+        if turn:
+            turn.check_cancelled()
+        return output
 
     @staticmethod
     def _assistant_tool_message(message, tool_calls) -> dict:
@@ -368,17 +396,19 @@ class LLMClient:
         """
         for fragment in (getattr(delta, "tool_calls", None) or []):
             index = getattr(fragment, "index", 0) or 0
+            if index not in pending and len(pending) > MAX_TOOL_CALLS:
+                continue
             slot = pending.setdefault(index, {"id": "", "name": "", "arguments": ""})
             if getattr(fragment, "id", None):
                 slot["id"] = fragment.id
             function = getattr(fragment, "function", None)
             if function is not None:
                 if getattr(function, "name", None):
-                    slot["name"] += function.name
+                    slot["name"] = (slot["name"] + function.name)[:129]
                 if getattr(function, "arguments", None):
-                    slot["arguments"] += function.arguments
+                    slot["arguments"] = (slot["arguments"] + function.arguments)[:MAX_TOOL_ARGUMENTS + 1]
 
-    def _chat_stream(self, client, messages: list[dict], tools=None, tool_executor=None, max_tool_rounds: int = 3):
+    def _chat_stream(self, client, messages: list[dict], tools=None, tool_executor=None, max_tool_rounds: int = MAX_TOOL_ROUNDS):
         """Stream a chat completion, running any tool calls the model asks for without stopping streaming.
 
         Yields each piece of text as it arrives, then a StreamComplete containing the
@@ -390,8 +420,12 @@ class LLMClient:
         LOGGER.debug("Starting stream: model=%s max_tokens=%s tools=%s", self.model, self.max_tokens, bool(tools))
         working_messages = list(messages)
         full_response = ""
+        from core.turns import CURRENT_TURN
+        turn = CURRENT_TURN.get()
 
         for round_number in range(max_tool_rounds + 1):
+            if turn:
+                turn.check_cancelled()
             kwargs = {
                 "model": self.model,
                 "messages": working_messages,
@@ -399,7 +433,7 @@ class LLMClient:
                 "max_tokens": self.max_tokens,
                 "stream": True,
             }
-            if tools is not None:
+            if tools is not None and (tool_executor is None or round_number < max_tool_rounds):
                 kwargs["tools"] = tools
             self._sampling_options(kwargs)
             # Local/custom servers retain their previous request shape. OpenRouter sends usage automatically.
@@ -409,8 +443,6 @@ class LLMClient:
             measurement = begin_call(self, working_messages, tools)
             response = client.chat.completions.create(**kwargs)
 
-            from core.turns import CURRENT_TURN
-            turn = CURRENT_TURN.get()
             if turn:
                 turn.upstream = response
             try:
@@ -445,8 +477,11 @@ class LLMClient:
 
             if not pending_tool_calls or tool_executor is None:
                 break
-            if round_number == max_tool_rounds:
+            if round_number == max_tool_rounds or len(pending_tool_calls) > MAX_TOOL_CALLS:
                 LOGGER.info("Stopping after %s tool rounds", max_tool_rounds)
+                if not full_response.strip():
+                    full_response = TOOL_LIMIT_REPLY
+                    yield full_response
                 break
 
             calls = [pending_tool_calls[index] for index in sorted(pending_tool_calls)]
@@ -460,15 +495,7 @@ class LLMClient:
                 ],
             })
             for position, call in enumerate(calls):
-                try:
-                    arguments = json.loads(call["arguments"] or "{}")
-                except json.JSONDecodeError:
-                    arguments = {"raw_arguments": call["arguments"]}
-                try:
-                    output = tool_executor(call["name"], arguments)
-                except Exception as exc:
-                    LOGGER.exception("Tool execution failed for %s", call["name"])
-                    output = json.dumps({"error": f"Tool execution failed: {type(exc).__name__}"})
+                output = self._tool_output(tool_executor, turn, call["name"], call["arguments"] or "{}")
                 working_messages.append({
                     "role": "tool",
                     "tool_call_id": call["id"] or f"call_{position}",

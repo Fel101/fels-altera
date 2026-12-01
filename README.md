@@ -1,5 +1,11 @@
 # Fel's Altera
 
+![A chat with a pal](docs/images/chat.png)
+
+![Add Ottilie Mere from Starter characters, send a chat message, and see her portrait smile as she replies](docs/images/starter-demo.gif)
+
+*The demo uses Altera’s fictional starter Ottilie Mere and a scripted reply.*
+
 Altera is a companion app that runs on your own PC. You chat with pals, characters and companions you make yourself,
 and the conversations, memories and notes stay in a folder on your machine.
 
@@ -15,8 +21,6 @@ Speech, pictures and a phone connection are optional extras.
 [Download for Windows](https://github.com/Fel101/fels-altera/releases/latest)
 
 ![Home, with three pals](docs/images/home.png)
-
-![A chat with a pal](docs/images/chat.png)
 
 <img src="docs/images/phone.png" alt="The same chat on a phone" width="300">
 

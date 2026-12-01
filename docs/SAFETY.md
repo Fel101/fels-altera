@@ -99,7 +99,10 @@ files can unlock the app. Backups carry the lock settings too. Use adult supervi
 ## Local access and data
 
 Keep Altera on the PC and use its private access settings for a phone. The [security policy](../SECURITY.md)
-describes loopback, browser request checks and Tailscale access. The [README](../README.md#what-stays-on-your-pc-and-what-leaves-it)
+describes loopback, browser request checks and Tailscale access. Browser writes must match the page's origin, but a
+request with no Origin header and no cross-site fetch metadata, such as curl, a script or another local tool, passes
+that check on purpose: a program on this PC that can reach the loopback port is already trusted, and the check exists
+to stop web pages. The [README](../README.md#what-stays-on-your-pc-and-what-leaves-it)
 lists the choices that send information to other services. For other technical limits, see
 [voice transport](VOICE_TRANSPORT.md), [encrypted backup format](ENCRYPTED_BACKUP_FORMAT.md),
 [private storage](PRIVATE_STORAGE.md) and [architecture](ARCHITECTURE.md).

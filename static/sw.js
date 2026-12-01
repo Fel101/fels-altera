@@ -103,7 +103,8 @@
 // v127: Chats, SillyTavern chat import and export (chat-files.js).
 // v128: Show translation for a character card's text (home.js).
 // v129: Ask about a screenshot (screenshot-questions.js).
-const CACHE_VERSION = 'v129';
+// v130: on a phone the chat header keeps its buttons, Leave kids view stays a pill, and the composer keeps room to type (style.css).
+const CACHE_VERSION = 'v130';
 const STATIC_CACHE = `altera-static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `altera-dynamic-${CACHE_VERSION}`;
 

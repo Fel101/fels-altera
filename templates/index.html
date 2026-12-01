@@ -88,6 +88,12 @@
                     Search
                 </a>
                 <a href="/story" class="sidebar-link">Our story</a>
+                {% if not kids_view %}<button type="button" class="sidebar-link chat-files-menu" data-click="ChatFiles.open">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                    </svg>
+                    Chats
+                </button>{% endif %}
             </nav>
 
             <!-- System health indicators (Phase 6) -->

@@ -104,7 +104,8 @@
 // v128: Show translation for a character card's text (home.js).
 // v129: Ask about a screenshot (screenshot-questions.js).
 // v130: on a phone the chat header keeps its buttons, Leave kids view stays a pill, and the composer keeps room to type (style.css).
-const CACHE_VERSION = 'v130';
+// v131: on a phone Chats moves from the header into the menu (index.html, style.css, chat-files.js).
+const CACHE_VERSION = 'v131';
 const STATIC_CACHE = `altera-static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `altera-dynamic-${CACHE_VERSION}`;
 

@@ -89,6 +89,8 @@ window.ChatFiles = (() => {
 
     async function open() {
         if (dialog.open) return;
+        // Opened from the phone menu: close the menu so the dialog is not left over it.
+        if (byId('sidebar')?.classList.contains('mobile-open') && typeof toggleSidebar === 'function') toggleSidebar();
         reset();
         scope = companionContext();
         canImport = Boolean(scope.avatar_id) && Companion.active?.kids !== true;

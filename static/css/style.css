@@ -282,6 +282,14 @@ body {
 
 .sidebar-link:hover svg { opacity: 1; color: var(--accent); }
 
+/* Chats (import and export) sits in the phone menu; on a phone its header button is hidden (see the 480px rules). */
+.sidebar-nav .chat-files-menu {
+    display: none;
+    width: 100%;
+    font-family: inherit;
+    text-align: left;
+}
+
 /* ============================================================
    Chat Area
    ============================================================ */
@@ -1168,9 +1176,14 @@ body {
         display: none;
     }
 
-    /* The Chats button (SillyTavern import and export) is a desktop task; on a phone it would leave the name no room. */
+    /* The Chats button (SillyTavern import and export) is a desktop task; on a phone it would leave the name no room.
+       The phone menu carries it instead. */
     .chat-header .chat-files-button {
         display: none;
+    }
+
+    .sidebar-nav .chat-files-menu {
+        display: flex;
     }
 
     /* While a reply streams, Stop needs the room: the photo and screenshot buttons wait for the reply to finish. */

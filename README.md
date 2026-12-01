@@ -1,7 +1,5 @@
 # Fel's Altera
 
-![A chat with a pal](docs/images/chat.png)
-
 ![Add Ottilie Mere from Starter characters, send a chat message, and see her portrait smile as she replies](docs/images/starter-demo.gif)
 
 *The demo uses Altera’s fictional starter Ottilie Mere and a scripted reply.*

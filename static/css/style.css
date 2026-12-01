@@ -1168,6 +1168,17 @@ body {
         display: none;
     }
 
+    /* The Chats button (SillyTavern import and export) is a desktop task; on a phone it would leave the name no room. */
+    .chat-header .chat-files-button {
+        display: none;
+    }
+
+    /* While a reply streams, Stop needs the room: the photo and screenshot buttons wait for the reply to finish. */
+    .message-form:has(#stopReplyBtn:not([hidden])) #photoBtn,
+    .message-form:has(#stopReplyBtn:not([hidden])) #screenshotOpen {
+        display: none;
+    }
+
     /* Leave kids view wraps onto two lines in a pill, instead of spilling out of a 40px circle. */
     .chat-header .kids-leave {
         width: auto;

@@ -1,11 +1,16 @@
 # Fel's Altera
 
-Altera is a companion app that runs on your own PC. You chat with pals, characters and companions you make yourself,
-and the conversations, memories and notes stay in a folder on your machine.
-
 ![Add Ottilie Mere from Starter characters, send a chat message, and see her portrait smile as she replies](docs/images/starter-demo.gif)
 
 *The demo uses Altera’s fictional starter Ottilie Mere and a scripted reply.*
+
+https://github.com/user-attachments/assets/8b2af840-f48e-4d8f-af97-784bfdcb5eaa
+
+*A narrated tour of Altera 1.1, three and a half minutes. Everyone in it is fictional, and the film marks the scenes
+that are staged or scripted.*
+
+Altera is a companion app that runs on your own PC. You chat with pals, characters and companions you make yourself,
+and the conversations, memories and notes stay in a folder on your machine.
 
 **[Download for Windows](https://github.com/Fel101/fels-altera/releases/latest)** ·
 [User guide](docs/README.md) · [What's new in 1.1](CHANGELOG.md#110-2026-11-30)
@@ -48,13 +53,6 @@ Speech, pictures and a phone connection are optional extras.
 <img src="docs/images/phone.png" alt="Jasmine's chat on a phone, with Call above the message box and Chats in the menu" width="300">
 
 *The screenshots show made-up people, with hand-written replies standing in for a model.*
-
-### Watch the tour
-
-https://github.com/user-attachments/assets/8b2af840-f48e-4d8f-af97-784bfdcb5eaa
-
-*A narrated tour of Altera 1.1, three and a half minutes. Everyone in it is fictional, and the film marks the scenes
-that are staged or scripted.*
 
 ## What you need
 

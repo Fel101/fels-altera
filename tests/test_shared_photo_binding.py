@@ -141,7 +141,7 @@ def shared_api(binding, world, monkeypatch):
         def check(self, image):
             return self.check_subjects(image, 1)
     recipients = []
-    class TargetBackend(imagegen.MageFlowBackend):
+    class TargetBackend(imagegen.SenseNovaBackend):
         def __init__(self, comfy, delegate):
             self.comfy, self.delegate = comfy, delegate
         def __deepcopy__(self, memo):

@@ -1,13 +1,14 @@
 """
 Altera — ComfyUI client and image backends (stdlib only).
 
-The client and the Mage-Flow-Edit graph are ported from NPC Forge (npcgen/comfy.py) so that Altera has no import dependency on
+The client and the SenseNova U1.6 edit graph are ported from NPC Forge (npcgen/comfy.py) so that Altera has no import dependency on
 that project. Pictures are edits of an avatar's reference images (its NPC Forge portrait and, when it has one, its
 full-body view), so a picture keeps the avatar's face.
 
 A backend turns (reference images, prompt, negative prompt, seed, size) into PNG bytes:
 
-  MageFlowBackend   the built-in Mage-Flow-Edit graph.
+  SenseNovaBackend  the built-in SenseNova U1.6 edit graph (Apache-2.0). Altera 1.1 and earlier used Mage-Flow-Edit;
+                    it went because Microsoft released Mage-Flow for research only.
   WorkflowBackend   any ComfyUI workflow saved in API format, with {{prompt}} {{negative}} {{seed}} {{width}} {{height}}
                     {{steps}} {{reference}} {{reference_2}} placeholders. Point a level at one in config.yaml
                     (imagegen.workflows) to use a different checkpoint for that level. A workflow for a BIG model (Qwen-Image-Edit
@@ -29,12 +30,19 @@ from pathlib import Path
 
 LOGGER = logging.getLogger(__name__)
 
+# The ComfyUI files of the built-in engine, both from https://huggingface.co/Comfy-Org/SenseNova-U1 (the same ones NPC Forge's
+# Set up ComfyUI pins): one checkpoint holds the model, its text encoder and its VAE, and the LoRA draws a pass in 8 steps.
 DEFAULT_MODELS = {
-    "unet_t2i": "mage_flow_int8_convrot.safetensors",
-    "unet_edit": "mage_flow_edit_int8_convrot.safetensors",
-    "clip": "qwen3vl_4b_bf16.safetensors",
-    "vae": "mage_flow_vae_bf16.safetensors",
+    "checkpoint": "sensenova_u1.6_8b_mot_int8_convrot.safetensors",
+    "lora": "sensenova_u1.6_8b_mot_8step_lora_bf16.safetensors",
 }
+MODEL_FOLDERS = (("checkpoints", "checkpoint"), ("loras", "lora"))
+# SenseNova U1.6 draws, reads its own picture and corrects it: up to this many passes of 8 steps (the 8-step LoRA), at
+# guidance 1, where the negative branch has no effect. The steps and guidance are the LoRA's, not a quality setting's.
+SENSENOVA_PASSES = 5
+SENSENOVA_STEPS = 8
+SENSENOVA_CFG = 1.0
+SENSENOVA_MAX_REFERENCES = 4    # Altera sends one or two (a portrait, a body view or a photo); the node takes more
 
 # quality -> (width, height, steps)
 QUALITY = {"draft": (512, 704, 20), "standard": (768, 1024, 30), "high": (1024, 1344, 30)}
@@ -136,7 +144,7 @@ class Comfy:
         except ImageGenError as e:
             return {"online": False, "error": str(e), "missing": []}
         missing = []
-        for folder, key in (("diffusion_models", "unet_edit"), ("text_encoders", "clip"), ("vae", "vae")):
+        for folder, key in MODEL_FOLDERS:
             try:
                 have = self.get_json(f"/models/{folder}", timeout=10)
             except ComfyTransportError as e:
@@ -364,33 +372,59 @@ def run_guarded(comfy, graph, min_free_ram_gb=0, sleep=None, clock=None):
 
 # ---- graphs -----------------------------------------------------------------
 
-def edit_graph(models, images, prompt, seed, steps=30, cfg=4.0, size=(768, 1024), negative="", megapixels=1.0):
-    """Mage-Flow-Edit: an instruction edit of one or more reference images, at an explicit output size.
+def edit_graph(models, images, prompt, seed, size=(768, 1024), negative="", steps=SENSENOVA_STEPS, megapixels=1.0):
+    """SenseNova U1.6: an instruction edit of one or more reference images, at an explicit output size. It mirrors the ComfyUI
+    template "SenseNova U1.6: Image Edit" and NPC Forge's sensenova_edit: the checkpoint with its 8-step LoRA, the references
+    given to both prompts (HiDream-O1 Reference Images), then the self-correction loop, in which the model looks at the picture
+    it has made and corrects it, up to SENSENOVA_PASSES times, stopping as soon as it asks for no further picture.
 
-    Mage-Flow-Edit takes up to 16 references; 1-3 work best. Every reference is resized to the output size by the encoder.
+    The template draws at the reference's own shape; Altera's pictures have fixed shapes (a 3:4 portrait, a taller whole-body
+    frame). Each reference keeps its own shape, scaled to about `megapixels`, and only the picture is drawn at `size`.
+    Measured with real pictures (a square portrait, a tall body view, 768x1024): that kept the face closest and followed the
+    scene best; stretching a reference to the picture's shape narrowed the face, and cropping it lost the scene to a close-up
+    and brought the body view's outfit back. The reference inputs count from 1 (`images.image_1`), as flat keys: ComfyUI
+    drops a nested `images` dict without a word.
     """
     refs = [images] if isinstance(images, str) else list(images)
+    if not 1 <= len(refs) <= SENSENOVA_MAX_REFERENCES:
+        raise ImageGenError(f"A picture takes 1 to {SENSENOVA_MAX_REFERENCES} reference pictures, not {len(refs)}.")
+    width, height = int(size[0]), int(size[1])
     g = {
-        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": models["unet_edit"], "weight_dtype": "default"}},
-        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": models["clip"], "type": "mage", "device": "default"}},
-        "3": {"class_type": "VAELoader", "inputs": {"vae_name": models["vae"]}},
+        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": models["checkpoint"]}},
+        "2": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["1", 0], "lora_name": models["lora"], "strength_model": 1.0}},
+        "3": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["1", 1], "text": prompt}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["1", 1], "text": negative}},
     }
-    encoder_inputs = {}
+    references = {}
     for j, name in enumerate(refs):
         load_id, scale_id = str(20 + 2 * j), str(21 + 2 * j)
         g[load_id] = {"class_type": "LoadImage", "inputs": {"image": name}}
         g[scale_id] = {"class_type": "ImageScaleToTotalPixels", "inputs": {
-            "image": [load_id, 0], "upscale_method": "lanczos", "megapixels": float(megapixels), "resolution_steps": 16}}
-        encoder_inputs[f"images.image_{j + 1}"] = [scale_id, 0]
-    g["4"] = {"class_type": "TextEncodeMageFlowEdit", "inputs": {
-        "clip": ["2", 0], "vae": ["3", 0], **encoder_inputs, "prompt": prompt, "negative_prompt": negative,
-        "width": int(size[0]), "height": int(size[1]), "batch_size": 1}}
-    g["5"] = {"class_type": "KSampler", "inputs": {
-        "model": ["1", 0], "positive": ["4", 0], "negative": ["4", 1], "latent_image": ["4", 2],
-        "seed": int(seed), "steps": int(steps), "cfg": float(cfg),
-        "sampler_name": "euler", "scheduler": "simple", "denoise": 1}}
-    g["6"] = {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["3", 0]}}
-    g["7"] = {"class_type": "PreviewImage", "inputs": {"images": ["6", 0]}}
+            "image": [load_id, 0], "upscale_method": "lanczos", "megapixels": float(megapixels), "resolution_steps": 32}}
+        references[f"images.image_{j + 1}"] = [scale_id, 0]
+    g["6"] = {"class_type": "HiDreamO1ReferenceImages", "inputs": {"positive": ["3", 0], "negative": ["4", 0], **references}}
+    g["7"] = {"class_type": "EmptyHiDreamO1LatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}}
+    # The self-correction loop (node ids 10-19). The carried value is [positive, negative, the picture so far]; the first pass
+    # has no picture yet, so the switch hands the conditioning node nothing (its samples input is optional).
+    g["10"] = {"class_type": "CreateList", "inputs": {"inputs.input0": ["6", 0], "inputs.input1": ["6", 1], "inputs.input2": ["7", 0]}}
+    g["11"] = {"class_type": "StartLoop", "inputs": {
+        "mode": "simple", "mode.num_iterations": SENSENOVA_PASSES, "cache_iterations": False, "initial_iteration_value": ["10", 0]}}
+    for node, index in (("12", 0), ("13", 1), ("14", 2)):
+        g[node] = {"class_type": "GetItemFromList", "inputs": {"list": ["11", 4], "index": index}}
+    g["15"] = {"class_type": "ComfySwitchNode", "inputs": {"on_false": ["14", 0], "switch": ["11", 1]}}
+    g["16"] = {"class_type": "SenseNovaConditioning", "inputs": {
+        "clip": ["1", 1], "conditioning": ["12", 0], "negative": ["13", 0], "task": "self-correction",
+        "task.samples": ["15", 0], "max_tokens": 1024}}
+    g["17"] = {"class_type": "KSampler", "inputs": {
+        "model": ["2", 0], "positive": ["16", 0], "negative": ["16", 2], "latent_image": ["14", 0],
+        "seed": int(seed), "steps": int(steps), "cfg": SENSENOVA_CFG, "sampler_name": "euler", "scheduler": "simple", "denoise": 1}}
+    g["18"] = {"class_type": "CreateList", "inputs": {"inputs.input0": ["16", 0], "inputs.input1": ["16", 2], "inputs.input2": ["17", 0]}}
+    g["19"] = {"class_type": "EndLoop", "inputs": {
+        "output_value": ["18", 0], "next_iteration_value": ["18", 0], "accumulate": False, "termination0": ["16", 1]}}
+    g["40"] = {"class_type": "GetItemFromList", "inputs": {"list": ["19", 0], "index": 0}}
+    g["41"] = {"class_type": "GetItemFromList", "inputs": {"list": ["19", 0], "index": 2}}
+    g["42"] = {"class_type": "SenseNovaInterleaveDecode", "inputs": {"clip": ["1", 1], "conditioning": ["40", 0], "samples": ["41", 0]}}
+    g["43"] = {"class_type": "PreviewImage", "inputs": {"images": ["42", 1]}}
     return g
 
 
@@ -439,17 +473,17 @@ def _upload_references(comfy, refs):
     return [comfy.upload_image(png, f'altera_{token}_{index}.png') for index, png in enumerate(refs)]
 
 
-class MageFlowBackend:
-    name = "mage-flow-edit"
+class SenseNovaBackend:
+    """The built-in engine. The level's `steps` and config.yaml's `cfg` are not used: a pass is the 8-step LoRA's 8 steps at
+    guidance 1, and the self-correction loop decides how many passes a picture takes."""
+    name = "sensenova-u1.6-edit"
 
-    def __init__(self, comfy, cfg=4.0):
+    def __init__(self, comfy):
         self.comfy = comfy
-        self.cfg = cfg
 
     def render(self, refs, prompt, negative, seed, size, steps):
         names = _upload_references(self.comfy, refs)
-        graph = edit_graph(self.comfy.models, names, prompt, seed, steps=steps, cfg=self.cfg, size=size, negative=negative)
-        return self.comfy.run(graph)
+        return self.comfy.run(edit_graph(self.comfy.models, names, prompt, seed, size=size, negative=negative))
 
 
 class WorkflowBackend:
@@ -484,8 +518,8 @@ class WorkflowBackend:
 
 class FallbackBackend:
     """Tries a big-model workflow first. When it cannot run (a file is missing, the PC is short of memory, the picture stalled)
-    the built-in Mage-Flow-Edit makes the picture instead and the reason is logged and kept in `last_note`, so a chat is never
-    left without a picture. It does not help when ComfyUI cannot be reached at all (Mage-Flow would fail too).
+    the built-in SenseNova makes the picture instead and the reason is logged and kept in `last_note`, so a chat is never
+    left without a picture. It does not help when ComfyUI cannot be reached at all (SenseNova would fail too).
     imagegen.workflow_fallback: false makes a failing workflow fail instead."""
 
     def __init__(self, primary, fallback):
@@ -505,12 +539,12 @@ class FallbackBackend:
 
 
 def backend_factory(config, project_root, comfy=None):
-    """level -> backend, from config.yaml's imagegen section. Blank workflow = the built-in Mage-Flow-Edit graph."""
+    """level -> backend, from config.yaml's imagegen section. Blank workflow = the built-in SenseNova U1.6 edit graph."""
     cfg = (config or {}).get("imagegen") or {}
     comfy = comfy or Comfy(cfg.get("comfy_url", "http://127.0.0.1:8188"))
     workflows = cfg.get("workflows") or {}
     fallback = cfg.get("workflow_fallback", True) is not False
-    built_in = MageFlowBackend(comfy, cfg=float(cfg.get("cfg", 4.0)))
+    built_in = SenseNovaBackend(comfy)
     cache = {}
 
     def for_level(level):

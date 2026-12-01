@@ -15,14 +15,14 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"fake-image-bytes"
 # ---------------------------------------------------------------- imagegen
 
 def test_edit_graph_with_two_references():
-    g = imagegen.edit_graph(imagegen.DEFAULT_MODELS, ["a.png [temp]", "b.png [temp]"], "P", 7, steps=25, cfg=4.5,
-                            size=(768, 1024), negative="N")
-    enc = g["4"]["inputs"]
-    assert enc["images.image_1"] == ["21", 0] and enc["images.image_2"] == ["23", 0]
+    g = imagegen.edit_graph(imagegen.DEFAULT_MODELS, ["a.png [temp]", "b.png [temp]"], "P", 7, size=(768, 1024), negative="N")
+    refs = g["6"]["inputs"]
+    assert refs["images.image_1"] == ["21", 0] and refs["images.image_2"] == ["23", 0]
     assert g["20"]["inputs"]["image"] == "a.png [temp]" and g["22"]["inputs"]["image"] == "b.png [temp]"
-    assert (enc["width"], enc["height"], enc["prompt"], enc["negative_prompt"]) == (768, 1024, "P", "N")
-    assert g["5"]["inputs"]["seed"] == 7 and g["5"]["inputs"]["steps"] == 25 and g["5"]["inputs"]["cfg"] == 4.5
-    assert imagegen.edit_graph(imagegen.DEFAULT_MODELS, "only.png", "P", 1)["4"]["inputs"]["images.image_1"] == ["21", 0]
+    assert (g["3"]["inputs"]["text"], g["4"]["inputs"]["text"]) == ("P", "N")
+    assert (g["7"]["inputs"]["width"], g["7"]["inputs"]["height"]) == (768, 1024)
+    assert g["17"]["inputs"]["seed"] == 7 and g["17"]["inputs"]["steps"] == 8 and g["17"]["inputs"]["cfg"] == 1.0
+    assert imagegen.edit_graph(imagegen.DEFAULT_MODELS, "only.png", "P", 1)["6"]["inputs"]["images.image_1"] == ["21", 0]
 
 
 def test_fill_workflow_keeps_types_and_does_not_mutate():
@@ -73,12 +73,12 @@ class FakeComfy:
         return self.result
 
 
-def test_mage_flow_backend_uploads_every_reference():
+def test_built_in_backend_uploads_every_reference():
     comfy = FakeComfy()
-    out = imagegen.MageFlowBackend(comfy, cfg=3.0).render([b"p", b"b"], "prompt", "neg", 9, (512, 704), 20)
+    out = imagegen.SenseNovaBackend(comfy).render([b"p", b"b"], "prompt", "neg", 9, (512, 704), 20)
     assert out == PNG and len(comfy.uploads) == 2
     g = comfy.graphs[0]
-    assert g["4"]["inputs"]["prompt"] == "prompt" and g["5"]["inputs"]["cfg"] == 3.0 and g["4"]["inputs"]["width"] == 512
+    assert g["3"]["inputs"]["text"] == "prompt" and g["17"]["inputs"]["cfg"] == 1.0 and g["7"]["inputs"]["width"] == 512
 
 
 def test_workflow_backend_fills_placeholders(tmp_path, monkeypatch):
@@ -103,8 +103,8 @@ def test_backend_factory_uses_the_workflow_only_for_levels_that_name_one(tmp_pat
     (tmp_path / "wf.json").write_text("{}", "utf-8")
     cfg = {"imagegen": {"comfy_url": "http://127.0.0.1:1", "workflow_fallback": False, "workflows": {"explicit": "wf.json", "suggestive": ""}}}
     pick = imagegen.backend_factory(cfg, tmp_path, comfy=FakeComfy())
-    assert isinstance(pick("off"), imagegen.MageFlowBackend)
-    assert isinstance(pick("suggestive"), imagegen.MageFlowBackend)
+    assert isinstance(pick("off"), imagegen.SenseNovaBackend)
+    assert isinstance(pick("suggestive"), imagegen.SenseNovaBackend)
     assert isinstance(pick("explicit"), imagegen.WorkflowBackend) and pick("explicit") is pick("explicit")
 
 

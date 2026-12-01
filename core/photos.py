@@ -163,11 +163,12 @@ def frame_of(scene: str, level: str):
 
 
 def build_prompt(card: dict, scene: str, level: str, refs: int = 1) -> dict:
-    """The Mage-Flow-Edit prompt and negative prompt for one picture.
+    """The prompt and negative prompt for one picture, for the built-in SenseNova U1.6 or a level's workflow.
 
     The clothing sentence is measured, not decorative: with a plain "the clothing comes from the description" the reference's
     apron turned up on a beach walk and in a mirror selfie in jeans. Telling the model that nothing the person wears in the
-    reference may appear removed it in every test scene (naming the garments to drop made it worse: it primed them).
+    reference may appear removed it in every test scene (naming the garments to drop made it worse: it primed them). Those
+    tests were run with Mage-Flow-Edit, the built-in engine of Altera 1.1 and earlier.
     """
     who = _who(card)
     style = STYLES.get(card.get("style"), {"edit_name": card.get("style") or "same", "look": ""})
@@ -208,8 +209,8 @@ class PhotoService:
         self.checker = checker
         cfg = (config or {}).get("imagegen") or {}
         self.quality = cfg.get("quality") if cfg.get("quality") in QUALITY else "standard"
-        # Off by default. Measured with real pictures: adding the full-body view made the reference outfit bleed into the scene
-        # (an apron on a beach walk) and doubled the time per picture; the portrait alone kept the face just as well.
+        # Off by default. Measured with real Mage-Flow-Edit pictures: adding the full-body view made the reference outfit bleed
+        # into the scene (an apron on a beach walk) and doubled the time per picture; the portrait alone kept the face just as well.
         self.use_body = cfg.get("use_body_reference", False) is True
         # On by default: a loaded chat model can hold 30-40+ GB of RAM/VRAM that a picture needs to even start, and LM
         # Studio does not release it between chat turns on its own. The next chat reply is slower -- it loads the model

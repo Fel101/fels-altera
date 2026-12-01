@@ -2,6 +2,24 @@
 
 What changed in each version of Altera, for the people using it. The version is shown at the bottom of Settings.
 
+## 1.2.0 (2026-12-01)
+
+A new built-in picture engine whose licence covers what you make with it.
+
+- **SenseNova U1.6 draws the pictures in chat.** It replaces Mage-Flow-Edit, which Microsoft released for research only.
+  SenseNova U1.6 is Apache-2.0. It draws the picture, looks at it and corrects it, up to five times. With a starter
+  character it kept the face, hair and age from the portrait in a cafe, on a beach and in a park. A picture took about
+  20 s on a 32 GB GPU (30 s for the first) and used about 18 GB of video memory.
+  [The built-in engine](docs/AVATARS.md#the-built-in-engine-sensenova-u16)
+- **It needs two new files in ComfyUI.** If you make pictures in chat, add the SenseNova U1.6 checkpoint and its 8-step
+  LoRA. NPC Forge 1.2's **Set up ComfyUI** offers them as **Pictures and edits with SenseNova U1.6**, and Settings names
+  any that ComfyUI does not have. Your `config.yaml` needs no change. The Mage-Flow files can be deleted: Altera no
+  longer reads them.
+- **Quality changes only the size.** SenseNova's 8-step LoRA sets its own steps and guidance, so the `cfg` setting is no
+  longer used. A workflow you chose for a level still runs as before, and falls back to SenseNova when it cannot run.
+- **Living portraits follow NPC Forge 1.2.** NPC Forge 1.2 replaced its built-in Mage-Flow with MOSS-Image. A pal whose
+  redraw engine was set to Mage-Flow now shows MOSS-Image on Home and uses it.
+
 ## 1.1.0 (2026-11-30)
 
 Talk hands-free, bring chats over from SillyTavern, read a card in another language, ask about a screenshot, and a

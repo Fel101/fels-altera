@@ -106,7 +106,8 @@
 // v130: on a phone the chat header keeps its buttons, Leave kids view stays a pill, and the composer keeps room to type (style.css).
 // v131: on a phone Chats moves from the header into the menu (index.html, style.css, chat-files.js).
 // v132: a call goes back to listening after a noise, and switching person after Chats leaves the opened chat (app.js, companions.js).
-const CACHE_VERSION = 'v132';
+// v133: a pal's remembered Mage-Flow engine shows as MOSS-Image when NPC Forge 1.2 offers it (home.js).
+const CACHE_VERSION = 'v133';
 const STATIC_CACHE = `altera-static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `altera-dynamic-${CACHE_VERSION}`;
 

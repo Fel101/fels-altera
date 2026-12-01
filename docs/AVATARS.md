@@ -48,11 +48,29 @@ to estimate how old someone looks.
 | `comfy_url` | `http://127.0.0.1:8188` | Your ComfyUI. |
 | `npc_forge_library` | NPC Forge 1.0's `library` folder | Read-only compatibility for API 44. Current Forge uses its character card API. |
 | `quality` | `standard` | `draft` 512x704 / `standard` 768x1024 / `high` 1024x1344. |
-| `cfg` | 4.0 | Mage-Flow-Edit guidance. |
+| `cfg` | not used | The built-in SenseNova draws at guidance 1, its 8-step LoRA's own setting. An older `config.yaml` that sets it still loads. |
 | `use_body_reference` | false | Also give the model the avatar's full-body view. See below. |
 | `workflows.<level>` | none in the portable starter | A ComfyUI workflow to use instead of the built-in one at that level: a path, or `{path: ..., min_free_ram_gb: N}` for a big model (below). |
-| `workflow_fallback` | true | When such a workflow cannot run, make the picture with Mage-Flow-Edit and log why (`false` = fail with the reason). |
+| `workflow_fallback` | true | When such a workflow cannot run, make the picture with the built-in SenseNova U1.6 and log why (`false` = fail with the reason). |
 | `age_check.model` | blank | Vision model for the age check; blank = the chat model. |
+
+### The built-in engine: SenseNova U1.6
+
+A level with no workflow uses SenseNova U1.6 (Apache-2.0), one of NPC Forge 1.2's engines. It needs two files in ComfyUI,
+both from [Comfy-Org/SenseNova-U1](https://huggingface.co/Comfy-Org/SenseNova-U1):
+`checkpoints/sensenova_u1.6_8b_mot_int8_convrot.safetensors` (the model, its text encoder and its VAE in one file) and
+`loras/sensenova_u1.6_8b_mot_8step_lora_bf16.safetensors`. NPC Forge's **Set up ComfyUI** offers them as **Pictures and
+edits with SenseNova U1.6**. Settings names any that ComfyUI does not have.
+
+The picture follows the ComfyUI template "SenseNova U1.6: Image Edit": the portrait is the reference, and SenseNova draws,
+looks at its own picture and corrects it, up to five passes of 8 steps. The steps and guidance are its 8-step LoRA's, so the
+level's `steps` and the `cfg` setting are not used, and **Quality** changes only the size. At guidance 1 the negative prompt
+has no effect either (the age rules do not depend on it: they are the text checks, the level check and the vision age check
+on every picture). The reference keeps its own shape; only the picture is drawn at the size for the quality.
+
+Altera 1.1 and earlier used Mage-Flow-Edit. Microsoft released Mage-Flow for research only, so its licence does not
+clear it for anything you publish or sell, and Altera no longer uses it. Its files can stay in ComfyUI or be deleted;
+Altera does not read them. A `config.yaml` from an earlier version needs no change.
 
 ### Qwen-Image-Edit (`content/workflows/qwen_edit_2511_lightning.json`)
 
@@ -73,7 +91,20 @@ job has stopped or memory has been freed. Check ComfyUI before retrying. One ear
 VRAM peaking at 29 GB and free RAM never under 16 GB; your results may differ. Other workflows are watched and receive the same
 best-effort interruption/free requests on failure, but are not flushed on successful completion.
 
-## Measured findings (real pictures, Mage-Flow-Edit, 768x1024, unless it says Qwen)
+## Measured findings
+
+**SenseNova U1.6, the built-in engine from Altera 1.2** (real pictures of a starter character, 768x1024, on a 32 GB AMD GPU):
+
+- **Time and memory.** About 30 s for the first picture, which loads the model, then 18-22 s. Video memory peaked at about
+  18.4 GB. Mage-Flow-Edit took about 30 s a picture on the same PC.
+- **The face holds.** Hair colour, freckles, face and age matched the portrait in a cafe and on a beach.
+- **The reference keeps its shape.** Stretching the square portrait to the picture's 3:4 shape narrowed the face. Cropping
+  it gave a close-up instead of the scene, and cropping the tall body view brought its outfit back. Each reference is
+  scaled whole to about one megapixel instead.
+- **MOSS-Image Edit was tried and not used.** It followed the scenes but did not keep the face: the hair came out near-white
+  and the person looked older, whatever the reference's shape, the guidance or the negative prompt.
+
+**Mage-Flow-Edit, the built-in engine of Altera 1.1 and earlier** (real pictures, 768x1024, unless it says Qwen):
 
 - **Clothing leaks from the reference unless told not to.** With a plain "the clothing comes from the description", the
   avatar's Old West apron turned up on a beach walk and in a mirror selfie in jeans. "Change the clothing completely: nothing

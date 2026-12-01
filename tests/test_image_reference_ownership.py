@@ -8,7 +8,7 @@ import pytest
 from core import imagegen
 
 
-@pytest.mark.parametrize('backend_kind', ['mage', 'workflow'])
+@pytest.mark.parametrize('backend_kind', ['built_in', 'workflow'])
 def test_overlapping_renders_use_distinct_reference_names(tmp_path, monkeypatch, backend_kind):
     class Comfy:
         models = imagegen.DEFAULT_MODELS
@@ -25,7 +25,7 @@ def test_overlapping_renders_use_distinct_reference_names(tmp_path, monkeypatch,
 
         def run(self, graph):
             self.ready.wait(timeout=5)
-            if backend_kind == 'mage':
+            if backend_kind == 'built_in':
                 names = [graph['20']['inputs']['image'], graph['22']['inputs']['image']]
             else:
                 names = [graph['1']['inputs']['first'], graph['1']['inputs']['second']]
@@ -33,8 +33,8 @@ def test_overlapping_renders_use_distinct_reference_names(tmp_path, monkeypatch,
                 return tuple(self.images[name] for name in names)
 
     comfy = Comfy()
-    if backend_kind == 'mage':
-        backend = imagegen.MageFlowBackend(comfy)
+    if backend_kind == 'built_in':
+        backend = imagegen.SenseNovaBackend(comfy)
     else:
         workflow = tmp_path / 'workflow.json'
         workflow.write_text(json.dumps({'1': {'class_type': 'Fixture', 'inputs':

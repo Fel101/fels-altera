@@ -138,6 +138,11 @@ Altera is released under the MIT License: see [LICENSE](../LICENSE). This reposi
 - all-MiniLM-L6-v2, used for memory search: Apache-2.0.
 - Silero VAD, which ships inside the faster-whisper package: MIT.
 
-Chat models and image checkpoints are your choice, so check each one's licence yourself. The workflow in `content/workflows/` names the models it expects but does not include them.
+**The built-in picture engine.** SenseNova U1.6 runs in your ComfyUI, from files you put there yourself
+([which files](AVATARS.md#the-built-in-engine-sensenova-u16)): the U1.6 checkpoint and its 8-step LoRA, both Apache-2.0.
+The prompt enhancer some SenseNova templates offer is a separate model under a different licence, and Altera does not use
+it. Altera 1.1 and earlier used Mage-Flow-Edit, which Microsoft released for research only.
+
+Chat models and other image checkpoints are your choice, so check each one's licence yourself. The workflow in `content/workflows/` names the models it expects but does not include them.
 
 **Online services.** OpenRouter, OpenAI and Microsoft's online voices (edge-tts) are covered by those providers' terms, not by a licence. Using one sends your text to that provider.

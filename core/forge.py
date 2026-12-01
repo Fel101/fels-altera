@@ -59,6 +59,10 @@ GPU_ADVICE = {
     "gpu_comfy_held": "ComfyUI is holding on to GPU memory it was told to free. Restart ComfyUI, then try again.",
 }
 ENGINE_KINDS = ("image", "edit")
+# Engines NPC Forge renamed: 1.2 replaced its built-in Mage-Flow ('mage') with MOSS-Image ('moss') and maps the old name
+# itself. A choice remembered from an older NPC Forge (a pal's living-portrait engine) is mapped the same way here, but only
+# when this NPC Forge offers the new name and no longer the old one.
+RENAMED_ENGINES = {"mage": "moss"}
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,127}$")
 _JOB_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _CHOICE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -451,7 +455,10 @@ class ForgeClient:
         """{image_model|edit_model: id} for a chosen engine NPC Forge has; {} for '' (NPC Forge's own default)."""
         if not chosen:
             return {}
-        if chosen not in {e["id"] for e in status["engines"][kind]}:
+        offered = {e["id"] for e in status["engines"][kind]}
+        if chosen not in offered and RENAMED_ENGINES.get(chosen) in offered:
+            chosen = RENAMED_ENGINES[chosen]
+        if chosen not in offered:
             raise ForgeError("Choose one of NPC Forge's engines, or its default.")
         return {f"{kind}_model": chosen}
 

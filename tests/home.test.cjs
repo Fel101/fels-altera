@@ -117,8 +117,8 @@ const PAL_PORTRAIT = {id: 'pal-pip-2b', kind: 'pal', name: 'Pip', from: 'none', 
     can_bring_to_life: false, description: '', gender: '', style: 'semi_real', setting: 'modern'};
 const FORGE = {online: true, comfy_online: true, message: '', styles: [{id: 'semi_real', label: 'Semi-realistic'}, {id: 'anime', label: 'Anime'}],
     settings: [{id: 'modern', label: 'Modern'}, {id: 'fantasy', label: 'Fantasy'}],
-    engines: {image: [{id: 'mage', label: 'Mage-Flow', note: 'About 20 s, light on memory.'}, {id: 'qwen2512', label: 'Qwen-Image 2512', note: 'Needs about 29 GB of free VRAM.'}],
-              edit: [{id: 'mage', label: 'Mage-Flow-Edit', note: 'Fast.'}, {id: 'qwen2511', label: 'Qwen-Image-Edit 2511', note: 'Needs about 29 GB of free VRAM.'}]},
+    engines: {image: [{id: 'moss', label: 'MOSS-Image (built in)', note: 'About 25 s, needs about 13 GB of VRAM.'}, {id: 'qwen2512', label: 'Qwen-Image 2512', note: 'Needs about 29 GB of free VRAM.'}],
+              edit: [{id: 'moss', label: 'MOSS-Image Edit (built in)', note: 'About 30 s.'}, {id: 'qwen2511', label: 'Qwen-Image-Edit 2511', note: 'Needs about 29 GB of free VRAM.'}]},
     default_engines: {image: 'qwen2512', edit: 'qwen2511'}};
 
 function server({library = LIBRARY, character = CHARACTER, portrait = PAL_PORTRAIT, forge = FORGE, jobs = [], tts = {audio_url: '/audio/sample.wav'}, status = 200, body = {people, counts: {pal: 1, character: 0, companion: 2}, last: people[0]}, open = 200, make = 201,
@@ -662,7 +662,7 @@ test('a character is redrawn from its card by default, and the model can write h
 
 test('a finished living portrait says its frames are still being age-checked and copied in', async () => {
     const {doc, byId} = page();
-    const forged = {...PAL_PORTRAIT, from: 'forge', can_bring_to_life: true, image_model: 'mage', edit_model: 'mage'};
+    const forged = {...PAL_PORTRAIT, from: 'forge', can_bring_to_life: true, image_model: 'moss', edit_model: 'moss'};
     const copying = 'NPC Forge made the living portrait. Altera is age-checking its frames and copying them in.';
     const jobs = [{state: 'running', note: 'Expression: happy'}, {state: 'ready', note: copying}];
     const {fetchImpl} = server({portrait: forged, jobs});
@@ -700,7 +700,7 @@ test('a new picture is asked for by its date, so Home never shows the old one', 
 
 test('a lighter NPC Forge engine can be chosen for the picture, the redraw and the living portrait', async () => {
     const {doc, byId} = page();
-    const forged = {...PAL_PORTRAIT, from: 'forge', can_bring_to_life: true, image_model: 'mage', edit_model: ''};
+    const forged = {...PAL_PORTRAIT, from: 'forge', can_bring_to_life: true, image_model: 'moss', edit_model: ''};
     const {fetchImpl, calls} = server({portrait: forged});
     const home = load().start({doc, fetchImpl, navigate() {}, wait: async () => {}});
     await home.loaded;
@@ -708,25 +708,38 @@ test('a lighter NPC Forge engine can be chosen for the picture, the redraw and t
     await settle();
     assert.equal(byId.palSettingsLivingEngineRow.hidden, false);                             // beside Bring it to life
     assert.deepEqual(byId.palSettingsLivingEngine.children.map(o => [o.value, o.textContent]),
-        [['', "NPC Forge's default (Qwen-Image-Edit 2511)"], ['mage', 'Mage-Flow-Edit'], ['qwen2511', 'Qwen-Image-Edit 2511']]);
-    byId.palSettingsLivingEngine.value = 'mage';
+        [['', "NPC Forge's default (Qwen-Image-Edit 2511)"], ['moss', 'MOSS-Image Edit (built in)'], ['qwen2511', 'Qwen-Image-Edit 2511']]);
+    byId.palSettingsLivingEngine.value = 'moss';
     await byId.palSettingsPortraitLife.click();
-    assert.deepEqual(calls.find(call => call.url === '/api/portraits/pal-pip-2b/living').body, {edit_model: 'mage'});
+    assert.deepEqual(calls.find(call => call.url === '/api/portraits/pal-pip-2b/living').body, {edit_model: 'moss'});
 
     await byId.palSettingsPortraitMake.click();
-    assert.equal(byId.portraitImageModel.value, 'mage');                                      // the last choice comes back
+    assert.equal(byId.portraitImageModel.value, 'moss');                                      // the last choice comes back
     assert.equal(byId.portraitEditModel.value, '');
     assert.equal(byId.portraitImageRow.hidden, false);
-    assert.equal(byId.portraitEngineNote.textContent, 'Mage-Flow: About 20 s, light on memory. The redraw engine also makes the living portrait.');
+    assert.equal(byId.portraitEngineNote.textContent, 'MOSS-Image (built in): About 25 s, needs about 13 GB of VRAM. The redraw engine also makes the living portrait.');
     byId.portraitImageModel.value = '';
     await byId.portraitImageModel.fire('change');
     assert.match(byId.portraitEngineNote.textContent, /^Qwen-Image 2512: Needs about 29 GB/);  // the default's own warning
     byId.portraitDescription.value = 'Red hair.';
-    byId.portraitEditModel.value = 'mage';
+    byId.portraitEditModel.value = 'moss';
     await byId.portraitForm.fire('submit');
     const post = calls.find(call => call.url === '/api/portraits/pal-pip-2b' && call.method === 'POST');
     assert.equal(post.body.image_model, '');
-    assert.equal(post.body.edit_model, 'mage');
+    assert.equal(post.body.edit_model, 'moss');
+});
+
+test('a Mage-Flow choice remembered from NPC Forge 1.1 shows as MOSS-Image, which NPC Forge 1.2 put in its place', async () => {
+    const {doc, byId} = page();
+    const forged = {...PAL_PORTRAIT, from: 'forge', can_bring_to_life: true, image_model: 'mage', edit_model: 'mage'};
+    const home = load().start({doc, fetchImpl: server({portrait: forged}).fetchImpl, navigate() {}, wait: async () => {}});
+    await home.loaded;
+    await settingsButton(byId).click();
+    await settle();
+    assert.equal(byId.palSettingsLivingEngine.value, 'moss');
+    await byId.palSettingsPortraitMake.click();
+    assert.equal(byId.portraitImageModel.value, 'moss');
+    assert.equal(byId.portraitEditModel.value, 'moss');
 });
 
 test('painting from the card hides the picture engine: only the redraw engine is used', async () => {

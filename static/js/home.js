@@ -821,12 +821,18 @@
         }
 
         // ---- NPC Forge's engines: its own default, or one it lists (a lighter one when memory is short) --------------
+        // NPC Forge 1.2 replaced its built-in Mage-Flow ('mage') with MOSS-Image ('moss'): a remembered 'mage' shows as 'moss'
+        // when NPC Forge offers that instead (core/forge.py RENAMED_ENGINES maps it the same way).
+        const RENAMED_ENGINES = {mage: 'moss'};
+
         function fillEngines(select, kind, chosen) {
             const list = state.forgeStatus?.engines?.[kind] || [];
             const standard = list.find(engine => engine.id === state.forgeStatus?.default_engines?.[kind]);
             select.replaceChildren(create(doc, 'option', {value: ''}, standard ? `NPC Forge's default (${standard.label})` : "NPC Forge's default"),
                 ...list.map(engine => create(doc, 'option', {value: engine.id}, engine.label)));
-            select.value = list.some(engine => engine.id === chosen) ? chosen : '';
+            const offered = id => list.some(engine => engine.id === id);
+            const current = !offered(chosen) && offered(RENAMED_ENGINES[chosen]) ? RENAMED_ENGINES[chosen] : chosen;
+            select.value = offered(current) ? current : '';
         }
 
         function engineNote(kind, chosen) {

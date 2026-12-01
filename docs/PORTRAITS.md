@@ -51,7 +51,9 @@ NPC Forge draws with the engines chosen in its own settings unless you choose ot
 Each list starts with **NPC Forge's default** (named) and then every engine NPC Forge lists, with its own note on speed
 and memory under the lists. The heavy defaults (Qwen-Image 2512, Qwen-Image-Edit 2511) need about 29 GB of free video
 memory and around 35 GB of free RAM on a machine whose graphics share system memory. With less, NPC Forge refuses the
-picture or waits for memory, and the dialog shows NPC Forge's own message. **Mage-Flow** (built in) is the light choice.
+picture or waits for memory, and the dialog shows NPC Forge's own message. **MOSS-Image** (built in, about 13 GB of video
+memory) is the light choice. NPC Forge 1.1 and earlier offered Mage-Flow there instead: a pal whose living portrait was set
+to Mage-Flow gets MOSS-Image from NPC Forge 1.2, as NPC Forge itself does.
 
 The engines chosen are kept with the portrait, so the next portrait starts from them. **Bring it to life** has its own
 **Redraw engine for the living portrait** list, which starts from the one chosen for the portrait and is kept when changed.
@@ -74,7 +76,7 @@ Leaving an engine on NPC Forge's default follows whatever NPC Forge is set to, t
 Once a pal or character has a portrait from NPC Forge, **Bring it to life** asks NPC Forge for its living portrait: the
 expressions it needs, then the frames in which only the face moves (a blink, the mouth while it talks, happy, laughing…).
 This takes a good while longer than the portrait: ten expressions, each about as long as a portrait or longer (on a
-laptop's built-in graphics, about eight minutes each with Mage-Flow-Edit, so well over an hour). When it is done the
+laptop's built-in graphics, about eight minutes each with NPC Forge 1.1's Mage-Flow-Edit, so well over an hour). When it is done the
 frames are copied and age-checked as they are for a companion (`core/living.py`), one model call per frame, so the
 dialog says they are still coming in for a few minutes more. The chat animates the portrait once they are in, while the
 living portrait setting is on.

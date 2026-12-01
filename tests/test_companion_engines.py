@@ -200,7 +200,7 @@ def test_the_config_takes_a_plain_path_or_a_big_model_entry(comfy, tmp_path):
                                          "suggestive": {"path": "content/workflows/qwen_edit_2511_lightning.json", "min_free_ram_gb": 36},
                                          "explicit": {"path": "content/workflows/qwen_edit_2511_lightning.json", "min_free_ram_gb": 36}}}}
     for_level = imagegen.backend_factory(config, HERE, comfy=comfy)
-    assert isinstance(for_level("off"), imagegen.MageFlowBackend) and for_level("romantic") is for_level("off")
+    assert isinstance(for_level("off"), imagegen.SenseNovaBackend) and for_level("romantic") is for_level("off")
     suggestive, explicit = for_level("suggestive"), for_level("explicit")
     assert isinstance(explicit, WorkflowBackend) and explicit.min_free_ram_gb == 36 and suggestive is explicit     # one instance per file
     plain = imagegen.backend_factory({"imagegen": {"workflow_fallback": False, "workflows": {"explicit": str(WORKFLOW)}}}, HERE, comfy=comfy)("explicit")
@@ -209,27 +209,27 @@ def test_the_config_takes_a_plain_path_or_a_big_model_entry(comfy, tmp_path):
         imagegen.backend_factory({"imagegen": {"workflows": {"explicit": str(tmp_path / "nope.json")}}}, HERE, comfy=comfy)("explicit")
 
 
-class FakeMage:
-    name = "mage-flow-edit"
+class FakeSenseNova:
+    name = "sensenova-u1.6-edit"
 
     def __init__(self):
         self.calls = []
 
     def render(self, refs, prompt, negative, seed, size, steps):
         self.calls.append((prompt, size))
-        return PNG + b"mage"
+        return PNG + b"sensenova"
 
 
-def test_a_workflow_that_cannot_run_falls_back_to_mage_flow_and_says_why(comfy, clock):
+def test_a_workflow_that_cannot_run_falls_back_to_sensenova_and_says_why(comfy, clock):
     config = {"imagegen": {"workflows": {"explicit": {"path": "content/workflows/qwen_edit_2511_lightning.json", "min_free_ram_gb": 36}}}}
     backend = imagegen.backend_factory(config, HERE, comfy=comfy)("explicit")
     assert isinstance(backend, imagegen.FallbackBackend) and isinstance(backend.primary, WorkflowBackend)     # the default is to fall back
-    backend.fallback = FakeMage()
-    assert backend.render([PNG], "a scene", "n", 5, (832, 1216), 30) == PNG + b"mage"                          # its files are missing
+    backend.fallback = FakeSenseNova()
+    assert backend.render([PNG], "a scene", "n", 5, (832, 1216), 30) == PNG + b"sensenova"                     # its files are missing
     assert "instead of workflow:qwen_edit_2511_lightning.json" in backend.last_note and "diffusion_models/Qwen" in backend.last_note
     give_the_qwen_files(comfy)
     comfy.mb["ram_free"] = 20000                                                                             # ... and now the PC is short
-    assert backend.render([PNG], "a scene", "n", 5, (832, 1216), 30) == PNG + b"mage" and "Not enough free memory" in backend.last_note
+    assert backend.render([PNG], "a scene", "n", 5, (832, 1216), 30) == PNG + b"sensenova" and "Not enough free memory" in backend.last_note
     comfy.mb["ram_free"] = 45000
     assert backend.render([PNG], "a scene", "n", 5, (832, 1216), 30) == PNG + b"qwen" and backend.last_note is None   # and it works again
     assert len(backend.fallback.calls) == 2
@@ -239,10 +239,10 @@ def test_the_fallback_does_not_hide_an_unreachable_comfyui_and_can_be_switched_o
     class Down(WorkflowBackend):
         def render(self, *a):
             raise ImageGenError("Cannot reach ComfyUI at http://127.0.0.1:8188 (refused). Is it running?")
-    mage = FakeMage()
+    sensenova = FakeSenseNova()
     with pytest.raises(ImageGenError, match="Cannot reach ComfyUI"):
-        imagegen.FallbackBackend(Down(comfy, WORKFLOW), mage).render([PNG], "p", "n", 1, (832, 1216), 30)
-    assert mage.calls == []                                                                                   # Mage-Flow would fail too
+        imagegen.FallbackBackend(Down(comfy, WORKFLOW), sensenova).render([PNG], "p", "n", 1, (832, 1216), 30)
+    assert sensenova.calls == []                                                                              # SenseNova would fail too
     off = imagegen.backend_factory({"imagegen": {"workflow_fallback": False, "workflows": {"explicit": str(WORKFLOW)}}}, HERE, comfy=comfy)("explicit")
     with pytest.raises(ImageGenError, match="needs files ComfyUI does not have"):
         off.render([PNG], "p", "n", 1, (832, 1216), 30)

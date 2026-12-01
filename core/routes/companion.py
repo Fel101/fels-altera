@@ -324,7 +324,7 @@ def _shared_recipients(services, scope):
             if primary is not None and fallback is not None:
                 return imagegen.FallbackBackend(primary, fallback)
             return primary or fallback
-        if not isinstance(item, (imagegen.MageFlowBackend, imagegen.WorkflowBackend)) or item.comfy is not services.comfy:
+        if not isinstance(item, (imagegen.SenseNovaBackend, imagegen.WorkflowBackend)) or item.comfy is not services.comfy:
             raise ValueError('The configured image backend cannot be reviewed.')
         if isinstance(item, imagegen.WorkflowBackend) and not item.accepts_shared_references():
             return None

@@ -275,6 +275,24 @@ def test_a_chosen_engine_is_sent_and_one_nobody_offered_is_refused():
         client.living(NPC, edit_model="qwen2512")                               # an image engine is not a redraw engine
 
 
+def test_a_remembered_mage_flow_choice_follows_npc_forge_1_2_to_moss_image():
+    # NPC Forge 1.2 replaced its built-in Mage-Flow ('mage') with MOSS-Image ('moss'); a pal's living-portrait engine
+    # remembered from an older NPC Forge is still 'mage'. FORGE_CONFIG above is an older NPC Forge, which keeps 'mage'.
+    config = json.loads(json.dumps(FORGE_CONFIG))
+    config["engines"]["image"][0] = {"id": "moss", "label": "MOSS-Image (built in)", "note": "About 25 s."}
+    config["engines"]["edit"][0] = {"id": "moss", "label": "MOSS-Image Edit (built in)", "note": "About 30 s."}
+    log = []
+    client = forge.ForgeClient({}, opener=fake_opener(forge_routes(**{"GET /api/config": config}), log))
+    assert client.living(NPC, edit_model="mage") == "job1"
+    client.paint(name="Pip", description="Red hair.", style="anime", setting="modern", image_model="mage")
+    options = [json.loads(data)["options"] for key, data in log if key == "POST /api/generate"]
+    assert options == [{"quality": "standard", "edit_model": "moss"}, {"quality": "standard", "image_model": "moss"}]
+    del config["engines"]["edit"][0]                                            # an NPC Forge that offers neither
+    client = forge.ForgeClient({}, opener=fake_opener(forge_routes(**{"GET /api/config": config}), log))
+    with pytest.raises(forge.ForgeError, match="engines"):
+        client.living(NPC, edit_model="mage")
+
+
 def test_bringing_it_to_life_asks_for_the_living_portrait_of_that_character():
     log = []
     client = forge.ForgeClient({}, opener=fake_opener(forge_routes(), log))

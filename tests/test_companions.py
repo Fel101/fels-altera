@@ -340,7 +340,7 @@ def test_a_job_is_reported_as_queued_running_done_or_failed():
     assert client.job("c")["state"] == "done" and client.job("zzz")["state"] == "error"
 
 
-BUSY = ("Another program is using the GPU: llama-server.exe (24.6 GB). Comfyui (mage_flow_edit_int8_convrot) was not started "
+BUSY = ("Another program is using the GPU: llama-server.exe (24.6 GB). Comfyui (sensenova_u1.6_8b_mot_int8_convrot) was not started "
         "(one model on the GPU at a time). Close it or unload its model (LM Studio, a voice app, another NPC Forge...) and try again.")
 
 

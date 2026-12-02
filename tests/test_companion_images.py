@@ -1,15 +1,30 @@
 """Image backends, the age check, avatars imported from NPC Forge, and the picture service. No GPU, LLM or network needed."""
 import json
+import struct
 import threading
 import time
 import types
+import zlib
 
 import pytest
 
-from core import age_check, avatars, imagegen, photos
+from core import age_check, avatars, imagegen, picture_label, photos
 from core.imagegen import ImageGenError
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"fake-image-bytes"
+
+def _chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+
+def _png(request=None):
+    """A real 1x1 PNG. `request` adds ComfyUI's `prompt` text field, which Altera must drop from a picture it saves."""
+    out = b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+    if request is not None:
+        out += _chunk(b"tEXt", b"prompt\0" + request)
+    return out + _chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00")) + _chunk(b"IEND", b"")
+
+
+PNG = _png()
 
 
 # ---------------------------------------------------------------- imagegen
@@ -490,13 +505,13 @@ class FakeBackend:
     name = "fake"
 
     def __init__(self, error=None):
-        self.calls, self.error = [], error
+        self.calls, self.error, self.result = [], error, PNG
 
     def render(self, refs, prompt, negative, seed, size, steps):
         self.calls.append({"refs": refs, "prompt": prompt, "negative": negative, "seed": seed, "size": size, "steps": steps})
         if self.error:
             raise self.error
-        return PNG
+        return self.result
 
 
 @pytest.fixture
@@ -547,7 +562,7 @@ def test_a_picture_is_generated_checked_and_stored(world):
     call = world.backend.calls[0]
     assert len(call["refs"]) == 1 and call["size"] == (768, 1024) and call["steps"] == 30      # portrait only by default
     assert "sitting in a cafe with a latte" in call["prompt"]
-    assert world.svc.image_path(rec["id"]).read_bytes() == PNG
+    assert world.svc.image_path(rec["id"]).read_bytes() == picture_label.label(PNG)
     assert world.svc.get(rec["id"])["status"] == "ready"
 
 
@@ -805,3 +820,29 @@ def test_photo_worker_start_failure_is_saved_as_failed_and_can_be_retried(world,
     retried = world.svc.create('reviewed synthetic retry in a cafe', level='off')
     assert gate.join_jobs(timeout=3)
     assert world.svc.get(retried['id'])['status'] == 'ready' and len(world.backend.calls) == 1
+
+
+def test_a_chat_picture_is_saved_without_the_request_and_labelled(world):
+    world.backend.result = _png(request=b"in a cafe; the companion's whole description and the reference names")
+    rec = world.svc.create("sitting in a cafe with a latte", level="off")
+    saved = world.svc.image_path(rec["id"]).read_bytes()
+    assert rec["status"] == "ready" and b"whole description" not in saved and b"prompt" not in saved
+    assert picture_label.labels(saved) == {"fels:ai-generated": "true", "fels:made-by": picture_label.MADE_BY,
+                                           "fels:models": "[]"}
+
+
+def test_a_generated_picture_that_is_not_a_png_fails_and_nothing_is_saved(world):
+    world.backend.result = b"not a picture"
+    rec = world.svc.create("sitting in a cafe with a latte", level="off")
+    assert rec["status"] == "failed" and not world.svc._png(rec["id"]).exists()
+
+
+def test_pictures_saved_before_this_release_lose_the_request_once(world):
+    rec = world.svc.create("sitting in a cafe with a latte", level="off")
+    path = world.svc._png(rec["id"])
+    assert not (world.svc.root / photos.PICTURE_LABEL_MARKER).exists()
+    path.write_bytes(_png(request=b"an old request, kept by ComfyUI"))           # how a picture from 1.2.0 was saved
+    photos.PhotoService(world.svc.root, world.store, lambda level: world.backend, world.checker, sync=True)
+    cleaned = path.read_bytes()
+    assert b"an old request" not in cleaned and picture_label.labels(cleaned)["fels:ai-generated"] == "true"
+    assert (world.svc.root / photos.PICTURE_LABEL_MARKER).exists()

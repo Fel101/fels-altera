@@ -27,8 +27,8 @@ import time
 import uuid
 from pathlib import Path
 
-from core import addons, adult, kids, safety
-from core.imagegen import FULL_LENGTH, QUALITY, ImageGenError
+from core import addons, adult, kids, picture_label, safety
+from core.imagegen import FULL_LENGTH, QUALITY, FallbackBackend, ImageGenError, SenseNovaBackend
 
 LOGGER = logging.getLogger(__name__)
 
@@ -135,6 +135,18 @@ def match_score(wanted: set, candidate: set) -> float:
     return len(wanted & candidate) / min(len(wanted), 5)
 
 
+SENSENOVA_NAME = "SenseNova U1.6"
+PICTURE_LABEL_MARKER = ".pictures-labelled"       # written once the pictures saved before this release are labelled
+
+
+def _drawn_by(backend) -> tuple:
+    """The model names a picture is labelled with. Only the built-in SenseNova U1.6 is named, and only when it drew the picture:
+    a ComfyUI workflow's models are not recorded, so none are named for one."""
+    if isinstance(backend, FallbackBackend):
+        backend = backend.fallback if backend.last_note else backend.primary
+    return (SENSENOVA_NAME,) if isinstance(backend, SenseNovaBackend) else ()
+
+
 def _now() -> str:
     return datetime.datetime.now().isoformat(timespec="seconds")
 
@@ -229,6 +241,7 @@ class PhotoService:
         self._records = None                             # id -> record; built on first use, see _index()
         self._index_lock = threading.Lock()
         self._recover()
+        self._label_saved()
 
     # ---- storage --------------------------------------------------------------
     def _json(self, pid) -> Path:
@@ -303,6 +316,26 @@ class PhotoService:
             if rec.get("status") in ("pending", "running"):
                 rec.update(status="failed", reason="Interrupted when the app was restarted.", finished=_now())
                 self._save(rec)
+
+    def _label_saved(self) -> None:
+        """Once, after an upgrade: the pictures saved before this release lose ComfyUI's text fields, which hold the whole request,
+        and gain Altera's AI label. Starter pictures from NPC Forge carry NPC Forge's label and are left as they are."""
+        marker = self.root / PICTURE_LABEL_MARKER
+        if marker.exists():
+            return
+        saved = [rec for rec in self._all() if not rec.get("premade") and self._png(rec["id"]).is_file()]
+        if not saved:
+            return                      # nothing saved yet; the marker is written at the first start that finds one
+        for rec in saved:
+            try:
+                picture_label.label_file(self._png(rec["id"]))
+            except picture_label.PictureError:
+                LOGGER.warning("A saved picture is not a PNG, so it could not be labelled: %s", rec["id"])
+            except OSError:
+                LOGGER.warning("A saved picture could not be labelled yet; Altera will try again at the next start: %s",
+                               rec["id"], exc_info=True)
+                return
+        marker.write_text(picture_label.MADE_BY + "\n", encoding="utf-8")
 
     @staticmethod
     def public(rec: dict) -> dict:
@@ -854,8 +887,9 @@ class PhotoService:
                       "Both people are adults and wear ordinary everyday clothing. Do not add other people.")
             negative = f"blurry, extra people, merged faces, nudity, sexual content, {safety.YOUTH_NEGATIVE}"
             width, height, steps = QUALITY[self.quality]
-            png = (image_backend or self.backend_for('off')).render([refs[0], reference], prompt, negative, rec['seed'], (width, height), steps)
-            png = normalize_png(png)
+            backend = image_backend or self.backend_for('off')
+            png = backend.render([refs[0], reference], prompt, negative, rec['seed'], (width, height), steps)
+            png = picture_label.label(normalize_png(png), _drawn_by(backend))
             if check(png, 2).get('ok') is not True:
                 return self._finish(rec, 'blocked', 'The generated scene could not be checked as two apparent adults. It was discarded.')
             self._png(pid).write_bytes(png)
@@ -894,7 +928,8 @@ class PhotoService:
             if self.unload_llm:
                 from core.llm import unload_models
                 unload_models()
-            render = self.backend_for(rec["level"]).render
+            backend = self.backend_for(rec["level"])
+            render = backend.render
             hook = addons.picture_engine(rec["level"])
             if hook is None:
                 png = render(refs, prompt["positive"], prompt["negative"], rec["seed"], (width, height), steps)
@@ -913,6 +948,7 @@ class PhotoService:
                     png_size(png)
                 except CardError:
                     raise PhotoError("The add-on did not return a readable PNG picture.") from None
+            png = picture_label.label(png, () if hook is not None else _drawn_by(backend))   # the request is dropped here
         except (ImageGenError, PhotoError) as e:
             return self._finish(rec, "failed", str(e))
         except Exception:

@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 import core.datastore as datastore_module
-from core import adult, companion
+from core import adult, companion, picture_label
 from core.avatars import AvatarStore
 from core.chat import ChatEngine, REFUSAL
 from core.datastore import DataStore, init_db
@@ -157,7 +157,7 @@ def test_camera_button_makes_a_picture_and_saves_it_in_the_chat(client, world):
     assert rec["status"] == "ready" and rec["level"] == "off" and "seed" not in rec
     assert [m.content for m in world.store.get_messages(sid)] == [f"[[photo:{rec['id']}]]"]
     image = client.get(f"/api/photos/{rec['id']}/image")
-    assert image.status_code == 200 and image.data == PNG and image.headers["Cache-Control"] == "no-store"
+    assert image.status_code == 200 and image.data == picture_label.label(PNG) and image.headers["Cache-Control"] == "no-store"
     assert client.get(f"/api/photos/{rec['id']}").get_json()["scene"] == "on a balcony at sunset"
     assert [p["id"] for p in client.get("/api/photos").get_json()["photos"]] == [rec["id"]]
 

@@ -1,5 +1,4 @@
 """Altera's picture labels: the picture's data alone, with the AI labels NPC Forge writes, and ComfyUI's request text dropped."""
-import struct
 import zlib
 
 import pytest

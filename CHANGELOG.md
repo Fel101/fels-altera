@@ -2,7 +2,7 @@
 
 What changed in each version of Altera, for the people using it. The version is shown at the bottom of Settings.
 
-## 1.2.1 (2026-12-01)
+## 1.2.1 (2026-12-02)
 
 Pictures that keep less of your request and say plainly that an AI made them.
 

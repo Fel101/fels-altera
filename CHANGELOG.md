@@ -2,6 +2,16 @@
 
 What changed in each version of Altera, for the people using it. The version is shown at the bottom of Settings.
 
+## 1.2.1 (2026-12-01)
+
+Pictures that keep less of your request and say plainly that an AI made them.
+
+- **A picture no longer keeps its request.** ComfyUI used to write the whole request into each picture file: the scene,
+  the companion's description and the names of the reference pictures. Altera now saves only the picture. The pictures
+  you already have are cleaned once, the next time Altera starts.
+- **Pictures are labelled as made by AI.** Each one carries the same label NPC Forge gives its pictures, and it names
+  SenseNova U1.6 when that built-in engine drew it.
+
 ## 1.2.0 (2026-12-01)
 
 A new built-in picture engine whose licence covers what you make with it, and a Delete button where you would look for it.

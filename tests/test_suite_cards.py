@@ -131,7 +131,7 @@ def test_card_routes_avoid_a_current_forge_library_and_old_portraits_survive(wor
             return [{"id": NPC, "age": 36, "has": {"portrait": True}, "setting": "modern"}]
         if path == f"/api/npcs/{NPC}/card.charx?voice=0":
             return card()
-        if path == f"/api/npcs/{NPC}/card.png?voice=0":
+        if path in (f"/api/npcs/{NPC}/card.png?voice=0", f"/api/npcs/{NPC}/card.png"):  # the second names its voice
             return png(text_chunk("ccv3", {**V2, "spec": "chara_card_v3"}))
         pytest.fail(path)
 

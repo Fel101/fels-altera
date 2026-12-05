@@ -350,8 +350,9 @@
             state.cardVoice = {id, offer, fromSettings, review: null, busy: false};
             if (fromSettings) closeDialog('palSettingsDialog');
             $('cardVoiceTitle').textContent = 'Voice from the card';
-            $('cardVoiceStatus').textContent = offer.archive
-                ? `The card includes ${offer.name}. Preview its voice file in Voice Lab on this computer.`
+            $('cardVoiceStatus').textContent = offer.forge
+                ? `NPC Forge gives them ${offer.name}. Preview it: NPC Forge asks Voice Lab for its voice file, which can take a minute.`
+                : offer.archive ? `The card includes ${offer.name}. Preview its voice file in Voice Lab on this computer.`
                 : `The card lists ${offer.name}. Check whether the preset is ready in Voice Lab.`;
             $('cardVoiceTerms').hidden = $('cardVoiceUse').hidden = $('cardVoiceEnable').hidden = true;
             $('cardVoicePreview').hidden = false;
@@ -1488,6 +1489,9 @@
                 if (state.forgeCompanion) {
                     $('palSettingsNameRow').hidden = $('palSettingsVoiceRow').hidden = true;
                     $('palSettingsWrittenRow').hidden = $('palSettingsPortraitUpload').hidden = true;
+                    // The voice NPC Forge gives them is offered like a card's, with the same review.
+                    state.settingsCardVoice = current.card_voice;
+                    if ($('palSettingsCardVoice')) $('palSettingsCardVoice').hidden = !current.card_voice?.name;
                 }
                 renderReplies(replies);
                 if (!character && !written) {

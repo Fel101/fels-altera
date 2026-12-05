@@ -1,4 +1,5 @@
 """Source-folder independence, shared startup and honest read-only health probes."""
+import errno
 import io
 import json
 import logging
@@ -335,6 +336,94 @@ def test_launcher_advertises_the_bound_address_until_exit(runtime_config, monkey
     assert opened.wait(timeout=3) and opened_urls == [f'http://localhost:{expected_port}']
     assert closed and inbox.is_dir() and not address.exists()
     assert yaml.safe_load(runtime_config.read_text('utf-8')) == settings
+
+
+@pytest.mark.parametrize('first_start, configured', [(True, 8767), (False, 8767), (True, 5001)])
+def test_a_taken_port_is_swapped_for_a_spare_one_only_on_a_new_instances_first_start(runtime_config, monkeypatch,
+                                                                                     first_start, configured):
+    """The RTX 5070 laptop (2026-12-04): something already held 8767 and Altera only said to open launcher.log. On the
+    first start of a new instance (config.yaml just made from config.example.yaml), Altera now takes a spare port and
+    keeps it; a port someone chose, or any later start, stops with a message naming the program that holds it."""
+    from waitress import server
+    from core import runtime
+    settings = yaml.safe_load(runtime_config.read_text('utf-8'))
+    settings['app']['port'] = configured
+    runtime_config.write_text(yaml.safe_dump(settings), 'utf-8')
+    monkeypatch.setattr(runtime, '_new_instances', {str(runtime.root())} if first_start else set())
+    monkeypatch.setattr(runtime, '_port_owner', lambda port: ('OtherApp.exe', 4242))
+    taken = {configured, runtime.SPARE_PORTS[0]}
+    tried = []
+
+    def bind(application, **options):
+        tried.append(options['port'])
+        if options['port'] in taken:  # what Windows says when another socket holds the port
+            raise PermissionError(13, 'An attempt was made to access a socket in a way forbidden', None, 10013)
+        return SimpleNamespace(effective_host='127.0.0.1', effective_port=options['port'], run=lambda: None,
+                               close=lambda: None)
+
+    monkeypatch.setattr(server, 'create_server', bind)
+    app = create_app(autostart=False)
+    if first_start and configured == 8767:
+        runtime.main(app, args=SimpleNamespace(dev=False, open=False))
+        spare = runtime.SPARE_PORTS[1]
+        assert tried == [8767, runtime.SPARE_PORTS[0], spare]
+        settings['app']['port'] = spare
+        assert yaml.safe_load(runtime_config.read_text('utf-8')) == settings  # only the port changed
+        return
+    with pytest.raises(SystemExit) as stopped:
+        runtime.main(app, args=SimpleNamespace(dev=False, open=False))
+    message = str(stopped.value)
+    assert tried == [configured]
+    assert message.startswith(f'Altera could not start: port {configured} is in use by OtherApp.exe (process ID 4242). '
+                              'Close OtherApp.exe, or give Altera another port: in ')
+    assert str(runtime_config) in message and f'change port: {configured} to a free port such as 87' in message
+    assert yaml.safe_load(runtime_config.read_text('utf-8')) == settings
+
+
+def test_the_message_for_a_taken_port_without_a_known_owner_says_how_to_find_it(runtime_config, monkeypatch):
+    from core import runtime
+    monkeypatch.setattr(runtime, '_port_owner', lambda port: None)
+    windows = os.name == 'nt'
+    forbidden = PermissionError(errno.EACCES, 'forbidden', None, 10013 if windows else None)
+    in_use = OSError(errno.EADDRINUSE, 'in use', None, 10048 if windows else None)
+    message = runtime.port_problem('127.0.0.1', 8767, forbidden)
+    assert 'Windows does not let it use port 8767' in message and 'excludedportrange' in message
+    message = runtime.port_problem('127.0.0.1', 8767, in_use)
+    assert 'another program is using port 8767' in message
+    assert 'Get-Process -Id (Get-NetTCPConnection -LocalPort 8767).OwningProcess' in message
+    message = runtime.port_problem('192.0.2.1', 8767, OSError(errno.EADDRNOTAVAIL, 'not here', None, 10049 if windows else None))
+    assert message.startswith('Altera could not start: it could not listen at 192.0.2.1:8767')
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='netstat and tasklist are Windows tools')
+def test_a_port_held_by_a_real_socket_is_traced_to_its_program(runtime_config):
+    import socket
+    from waitress.server import create_server
+    from core import runtime
+    with socket.socket() as holder:
+        holder.bind(('127.0.0.1', 0))
+        holder.listen()
+        port = holder.getsockname()[1]
+        with pytest.raises(OSError) as failed:
+            create_server(lambda environ, start_response: [], host='127.0.0.1', port=port)
+        assert runtime._port_busy(failed.value)
+        message = runtime.port_problem('127.0.0.1', port, failed.value)
+    assert f'port {port} is in use by ' in message and f'(process ID {os.getpid()})' in message
+    assert 'python' in message.lower()
+
+
+def test_setup_shows_altera_own_reason_when_it_could_not_start(tmp_path):
+    from scripts import windows_install
+    log = tmp_path / 'launcher.log'
+    log.write_text('Altera could not start: an older reason\n', 'utf-8')
+    offset = log.stat().st_size
+    with log.open('a', encoding='utf-8') as handle:
+        handle.write('2026-12-05 10:00:00 ERROR core.runtime: Altera could not start: port 8767 is in use by X.\n')
+        handle.write('Altera could not start: port 8767 is in use by X. Close X, or give Altera another port.\n')
+    assert windows_install.start_problem(log, offset) == ('Altera could not start: port 8767 is in use by X. Close X, '
+                                                          'or give Altera another port.')
+    assert windows_install.start_problem(log, log.stat().st_size) is None
+    assert windows_install.start_problem(tmp_path / 'missing.log', 0) is None
 
 
 def test_suite_health_stays_public_while_dependency_checks_keep_their_guards(runtime_config, monkeypatch):

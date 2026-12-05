@@ -1,4 +1,5 @@
 """Shared instance setup and the Windows-friendly server launcher."""
+import errno
 import logging
 from logging.handlers import RotatingFileHandler
 import os
@@ -17,6 +18,12 @@ from core.version import SUITE_API, VERSION
 LOGGER = logging.getLogger(__name__)
 _lock = threading.RLock()
 _started = set()
+# Instances whose config.yaml this process made from config.example.yaml: their first start, when Altera may pick
+# another port by itself (nobody chose 8767 there, and no browser has saved anything for its address yet).
+_new_instances = set()
+# Where a first start looks when 8767 is taken: past every port the suite gives its apps (fels_suite.PORTS).
+SPARE_PORTS = range(8775, 8800)
+WINERROR_IN_USE, WINERROR_FORBIDDEN = 10048, 10013
 
 
 class PrivateFormatter(logging.Formatter):
@@ -68,6 +75,7 @@ def prepare():
         config_path = home / 'config.yaml'
         if not config_path.exists():
             shutil.copyfile(CODE_ROOT / 'config.example.yaml', config_path)
+            _new_instances.add(str(home))
         if home != CODE_ROOT:
             for source, target in [('personality.yaml', 'personality.yaml')]:
                 path = home / target
@@ -180,9 +188,12 @@ def main(app=None, *, args=None):
         logging.getLogger('waitress.queue').setLevel(logging.ERROR)
         # Keep raw Serve headers for the loopback + host + HTTPS + identity checks in remote_access.
         # No proxy middleware rewrites remote_addr from an untrusted forwarded header.
-        server = create_server(app, host=host, port=port, threads=8, max_request_body_size=MAX_ARCHIVE_BYTES + 65536,
-                               clear_untrusted_proxy_headers=False,
-                               **({'asyncore_loop_timeout': .5} if installed else {}))
+        def listen(port):
+            return create_server(app, host=host, port=port, threads=8, max_request_body_size=MAX_ARCHIVE_BYTES + 65536,
+                                 clear_untrusted_proxy_headers=False,
+                                 **({'asyncore_loop_timeout': .5} if installed else {}))
+
+        server, port = _listen(listen, host, port)
         if hasattr(server, 'effective_listen'):
             bound_host, bound_port = server.effective_listen[0]
         else:
@@ -222,6 +233,107 @@ def main(app=None, *, args=None):
                 fels_suite.remove_address('altera', suite_env)
     if exit_code is not None:
         raise SystemExit(exit_code)
+
+
+def _port_busy(error):
+    """A failed bind that another program's socket (or a range Windows keeps back) caused, not a wrong host."""
+    return (getattr(error, 'winerror', None) in (WINERROR_IN_USE, WINERROR_FORBIDDEN)
+            or error.errno in (errno.EADDRINUSE, errno.EACCES))
+
+
+def _listen(listen, host, port):
+    """(server, port) from listen(port). When the port is taken on a new instance's first start and it is the suite's
+    8767 (which config.example.yaml names), the first spare port that works is used instead and saved as app.port.
+    Otherwise a port Altera cannot use stops it with a message that says what holds the port and what to do."""
+    try:
+        return listen(port), port
+    except OSError as error:
+        problem = error
+    if _port_busy(problem) and port == fels_suite.PORTS['altera'] and str(root()) in _new_instances:
+        for spare in SPARE_PORTS:
+            try:
+                server = listen(spare)
+            except OSError as error:
+                if _port_busy(error):
+                    continue
+                break
+            _save_port(spare)
+            LOGGER.warning('Port %s is taken, so on this first start Altera uses port %s and saved it in config.yaml.',
+                           port, spare)
+            return server, spare
+    message = port_problem(host, port, problem)
+    LOGGER.error('%s', message)
+    raise SystemExit(message)
+
+
+def _save_port(port):
+    """Write app.port into config.yaml (the instance's own copy; config.local.yaml and the environment stay as they are)."""
+    import yaml
+    from core import config as config_module
+    data = yaml.safe_load(config_module.CONFIG_PATH.read_text(encoding='utf-8')) or {}
+    data['app'] = dict(data.get('app') or {}, port=port)
+    config_module.save_config(data)
+
+
+def _port_owner(port):
+    """(program, process ID) of what listens on this TCP port, from Windows' netstat and tasklist; None when unknown."""
+    if os.name != 'nt':
+        return None
+    import csv
+    import subprocess
+    run = dict(capture_output=True, encoding='utf-8', errors='replace', timeout=15,
+               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    try:
+        listing = subprocess.run(['netstat', '-ano'], **run).stdout
+        pid = next((parts[-1] for parts in (line.split() for line in listing.splitlines())
+                    if len(parts) >= 5 and parts[0].upper() == 'TCP' and parts[1].rpartition(':')[2] == str(port)
+                    and parts[2] in ('0.0.0.0:0', '[::]:0') and parts[-1].isdigit()), None)
+        if pid is None:
+            return None
+        found = subprocess.run(['tasklist', '/FI', f'PID eq {pid}', '/FO', 'CSV', '/NH'], **run).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    row = next(csv.reader(found.splitlines() or ['']), [])
+    return (row[0] if len(row) > 1 and row[1] == pid else 'a program'), int(pid)
+
+
+def _free_spare_port(host):
+    """A spare port nothing listens on now, to suggest; the first spare port when none can be checked."""
+    import socket
+    for port in SPARE_PORTS:
+        try:
+            with socket.socket(socket.AF_INET6 if ':' in host else socket.AF_INET) as probe:
+                if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                probe.bind((host, port))
+            return port
+        except OSError:
+            continue
+    return SPARE_PORTS[0]
+
+
+def port_problem(host, port, error):
+    """One paragraph for someone whose Altera could not listen at host:port: what holds the port and what to do."""
+    from core.config import CONFIG_PATH
+    running = fels_suite.read_address('altera')
+    if running and str(running.get('url', '')).endswith(f':{port}') and running.get('pid') != os.getpid():
+        return (f"Altera could not start: Altera is already running at {running['url']}. Open that address in your "
+                'browser, or close the Altera that is running and start it again.')
+    change = (f'give Altera another port: in {CONFIG_PATH}, under app:, change port: {port} to a free port such as '
+              f'{_free_spare_port(host)}, then start Altera again.')
+    if not _port_busy(error):
+        return (f'Altera could not start: it could not listen at {host}:{port} ({error}). Check host: and port: under '
+                f'app: in {CONFIG_PATH}, then start Altera again.')
+    owner = _port_owner(port)
+    if owner:
+        name, pid = owner
+        return f'Altera could not start: port {port} is in use by {name} (process ID {pid}). Close {name}, or {change}'
+    if getattr(error, 'winerror', None) == WINERROR_FORBIDDEN or error.errno == errno.EACCES:
+        return (f'Altera could not start: Windows does not let it use port {port} ({error}). A program may hold it, or '
+                'Windows keeps it back for Hyper-V, WSL or Docker (netsh interface ipv4 show excludedportrange '
+                f'protocol=tcp lists those ranges). To start Altera, {change}')
+    return (f'Altera could not start: another program is using port {port} ({error}). To see which, run this in '
+            f'PowerShell: Get-Process -Id (Get-NetTCPConnection -LocalPort {port}).OwningProcess. Close that program, or {change}')
 
 
 def _http_url(host, port):

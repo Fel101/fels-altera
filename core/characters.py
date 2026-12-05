@@ -20,6 +20,7 @@ How a card is used:
 {{char}} / <BOT> become the character's name and {{user}} / <USER> the person's name from the profile. Altera's own rules
 (and its safety checks on every message) still apply whatever a card says.
 """
+import logging
 import re
 import secrets
 import shutil
@@ -40,6 +41,9 @@ _ORIGINAL = re.compile(r"\{\{\s*original\s*\}\}", re.IGNORECASE)
 CARD_FIELDS = ("description", "personality", "scenario", "first_mes", "mes_example", "system_prompt",
                "post_history_instructions")
 DISPLAY_FIELDS = ("description", "personality", "first_mes")
+
+
+LOGGER = logging.getLogger(__name__)
 
 
 class CharacterError(ValueError):
@@ -159,15 +163,49 @@ def import_card(store, filename: str, data: bytes, checker=None, *, living=None,
     return _save_card(store, record, package, data, checker, living)
 
 
+def forge_voice_path(store, avatar_id) -> Path:
+    """Where the voice file NPC Forge gave for a Forge character's Cast voice is kept, once someone reviews it."""
+    return originals_dir(store) / (avatar_id + ".voice.zip")
+
+
+def forge_voice_offer(store, npc_id):
+    """The voice NPC Forge gives this character, as an offer to review (the same as a card's), {} for none, or None when
+    NPC Forge could not say. Read from the PNG card, which NPC Forge makes without asking Voice Lab for anything: a preset
+    by its model and name, a Cast voice by its name, whose file is fetched only when someone reviews it (core.card_voice).
+    A voice made from a person's recording is never in it: NPC Forge sends that only from its own card dialog."""
+    from core import forge
+    try:
+        package = read_package(npc_id + ".png", store.forge_client().card(npc_id, "png", voice=True))
+    except (forge.ForgeError, CharacterError) as error:
+        LOGGER.info("NPC Forge did not say which voice %s has: %s", npc_id, error)
+        return None
+    offer = voice_offer(package)
+    if offer and not offer["preset"]:  # a Cast voice: NPC Forge names presets by their voice id, Cast voices by name only
+        offer.update(archive=True, forge=True)
+    return offer
+
+
 def import_forge_card(store, npc_id, data, *, checker=None, living=None, name=None, age=None):
     package = read_package(npc_id + ".charx", data, include_voice=False)
     if not package.portrait:
         raise CharacterError("Make a portrait for this character in NPC Forge and try again.")
     fields = sheet_fields(package, name=name, age=age)
     old = store.get(npc_id) or {}
-    record = {**old, "id": npc_id, "name": fields["name"], "kind": kind_of(old), "card": fields,
+    offer = forge_voice_offer(store, npc_id)
+    offer = old.get("card_voice") or {} if offer is None else offer
+    record = {**old, "id": npc_id, "name": fields["name"], "kind": kind_of(old), "card": fields, "card_voice": offer,
               "source": {"type": "npc-forge-card", "id": npc_id, "file": npc_id + ".charx"}}
+    if offer != old.get("card_voice"):
+        forge_voice_path(store, npc_id).unlink(missing_ok=True)   # the file of a voice NPC Forge no longer gives
     return _save_card(store, record, package, data, checker, living)
+
+
+def card_person(store, avatar_id) -> dict:
+    """A character, or a companion from NPC Forge's card: the people whose card can offer a voice."""
+    record = store.get(avatar_id)
+    if record and ((record.get("source") or {}).get("type") == "npc-forge-card" and kind_of(record) == "companion"):
+        return record
+    return _character(store, avatar_id)
 
 
 def import_from_forge(services, npc_id, *, name=None, age=None):
@@ -232,7 +270,7 @@ def delete_original(store, avatar_id) -> None:
     """Remove the saved card file with the character (Remove means for good)."""
     if not valid_id(avatar_id):
         return
-    for extension in (".png", ".json", ".charx"):
+    for extension in (".png", ".json", ".charx", ".voice.zip"):
         try:
             (originals_dir(store) / (avatar_id + extension)).unlink()
         except FileNotFoundError:

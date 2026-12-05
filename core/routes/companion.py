@@ -113,7 +113,8 @@ def import_avatar():
     except Exception:
         LOGGER.exception("Avatar import failed")
         return api_error("internal_error", 500)
-    return jsonify(record)
+    offer = (s.avatars.get(record["id"]) or {}).get("card_voice") or {}
+    return jsonify({**record, **({"card_voice": {"name": offer["name"]}} if offer.get("name") else {})})
 
 
 @bp.route("/api/avatars/<avatar_id>/activate", methods=["POST"])

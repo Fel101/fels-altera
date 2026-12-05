@@ -230,13 +230,16 @@ class ForgeClient:
             return "legacy"
         raise ForgeError("Update NPC Forge to a release with character cards, then try again.")
 
-    def card(self, npc_id, form="charx"):
+    def card(self, npc_id, form="charx", *, voice=False, timeout=None):
+        """The character's card. voice=True asks for its voice too: a PNG then names the voice, and a CHARX also carries
+        a Cast voice's file, which NPC Forge asks Voice Lab for (a spoken line, so allow a long timeout). A voice made from
+        a person's recording never comes this way: NPC Forge sends that only from its own card dialog, with permission."""
         if not avatars.valid_id(npc_id) or form not in ("charx", "png"):
             raise ForgeError("Choose a character from NPC Forge's library.")
         self._discover()
         try:
-            return self._request_at(self.url, "GET", f"/api/npcs/{npc_id}/card.{form}?voice=0",
-                                    binary_limit=charcard.file_limit(f"card.{form}"))
+            return self._request_at(self.url, "GET", f"/api/npcs/{npc_id}/card.{form}" + ("" if voice else "?voice=0"),
+                                    timeout=timeout, binary_limit=charcard.file_limit(f"card.{form}"))
         except ForgeHTTPError as error:
             if error.status in {400, 404}:
                 raise ForgeError("NPC Forge could not export this character. Open it in Forge and make a portrait in a core setting.") from None

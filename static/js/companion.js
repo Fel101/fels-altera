@@ -347,7 +347,8 @@ async function importAvatar(character, button) {
     setAvatarHint('Importing. If a vision model checks the portrait, this can take a minute.');
     try {
         const avatar = await cApi('/api/avatars/import', { method: 'POST', body });
-        setAvatarHint(`${avatar.name} imported.${avatar.age_checked ? '' : ' The portrait was not age-checked (no vision model answered); some pictures stay blocked until it can be.'}`);
+        setAvatarHint(`${avatar.name} imported.${avatar.age_checked ? '' : ' The portrait was not age-checked (no vision model answered); some pictures stay blocked until it can be.'}`
+            + (avatar.card_voice?.name ? ` NPC Forge gives them the voice ${avatar.card_voice.name}: to use it, open their settings on Home and choose Review card voice.` : ''));
         await refreshAvatars();
         renderAvatarGrid();
         loadForge();

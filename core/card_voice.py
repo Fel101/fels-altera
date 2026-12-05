@@ -11,7 +11,11 @@ from core.avatars import _write_json
 LOCK = threading.Lock()
 
 
-def _archive(store, avatar_id):
+# NPC Forge makes a Cast voice's file by asking Voice Lab to speak a line in it, which can mean loading a model first.
+FORGE_VOICE_TIMEOUT = 300
+
+
+def _archive(store, avatar_id, offer):
     path = characters.originals_dir(store) / (avatar_id + ".charx")
     try:
         with path.open("rb") as source:
@@ -20,7 +24,40 @@ def _archive(store, avatar_id):
             return package.voice_file
     except (OSError, charcard.CardError):
         pass
+    if offer.get("forge"):
+        return _forge_archive(store, avatar_id, offer)
     raise characters.CharacterError("The saved card has no readable voice file. Import a new copy.", 409)
+
+
+def _forge_archive(store, avatar_id, offer):
+    """The voice file of the Cast voice NPC Forge gives a Forge character: asked for once, when someone first reviews it,
+    then kept (characters.forge_voice_path), so the preview and the yes that follows it are about the same file."""
+    from core import forge
+    kept = characters.forge_voice_path(store, avatar_id)
+    try:
+        return kept.read_bytes()
+    except OSError:
+        pass
+    try:
+        data = store.forge_client().card(avatar_id, voice=True, timeout=FORGE_VOICE_TIMEOUT)
+        package = charcard.parse_charx(data)
+    except forge.ForgeHTTPError:
+        raise characters.CharacterError("NPC Forge could not include this voice. Start Voice Lab with the library the voice "
+                                        "was made in, then preview it again.", 409) from None
+    except forge.ForgeError as error:
+        raise characters.CharacterError(str(error), 409) from None
+    except charcard.CardError:
+        raise characters.CharacterError("NPC Forge sent a card that could not be read. Preview the voice again.", 409) from None
+    now = characters.voice_offer(package)
+    if not package.voice_file or (now.get("name"), now.get("model")) != (offer["name"], offer["model"]):
+        changed = {**now, "archive": True, "forge": True} if package.voice_file else now
+        _save(store, avatar_id, card_voice=changed)
+        raise characters.CharacterError(
+            f"NPC Forge now gives this character {changed['name']}. Close this and choose Review card voice again."
+            if changed else "NPC Forge no longer gives this character a voice.", 409)
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_bytes(package.voice_file)
+    return package.voice_file
 
 
 def _preset(found, offer):
@@ -60,7 +97,7 @@ def _shared_name(name):
 def review(store, avatar_id, data, secret):
     action = data.get("action")
     with LOCK:
-        record = characters._character(store, avatar_id)
+        record = characters.card_person(store, avatar_id)
         offer = record.get("card_voice") or {}
         if not offer:
             raise characters.CharacterError("This card has no Voice Lab voice.", 404)
@@ -69,7 +106,7 @@ def review(store, avatar_id, data, secret):
         proof = URLSafeTimedSerializer(secret, salt="altera-card-voice-v1")
         if offer["archive"]:
             url, library, _ = voicelab.discover(given)
-            archive = _archive(store, avatar_id)
+            archive = _archive(store, avatar_id, offer)
             voice = sha256(archive).hexdigest()
         else:
             found = voicelab.catalogue(given)
@@ -118,12 +155,12 @@ def review(store, avatar_id, data, secret):
 
 
 def _save(store, avatar_id, **changes):
-    record = characters._character(store, avatar_id)
+    record = characters.card_person(store, avatar_id)
     _write_json(store.root / avatar_id / "avatar.json", {**record, **changes})
 
 
 def _apply_archive(store, avatar_id, url, binding, archive):
-    pending = characters._character(store, avatar_id).get("card_voice_import") or {}
+    pending = characters.card_person(store, avatar_id).get("card_voice_import") or {}
     if pending.get("target") != binding:
         identity = voicelab.import_persona(url, archive)
         references = identity.get("references") or []

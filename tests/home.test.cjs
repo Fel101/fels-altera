@@ -1149,6 +1149,28 @@ test('a companion from NPC Forge opens its settings, offers only its replies, an
     assert.equal(byId.palSettingsDialog.open, false);
 });
 
+test('a companion from NPC Forge offers the voice NPC Forge gives them through the card voice review', async () => {
+    const {doc, byId} = page();
+    for (const id of ['palSettingsCardVoice', 'cardVoiceDialog', 'cardVoiceTitle', 'cardVoiceStatus', 'cardVoiceTerms',
+        'cardVoiceUse', 'cardVoiceEnable', 'cardVoicePreview', 'cardVoiceLeave', 'cardVoiceConsent']) {
+        assert.match(template, new RegExp(`id="${id}"`), id);
+        byId[id] = new Element(/Voice$|Use|Enable|Preview|Leave/.test(id) ? 'button' : 'div');
+    }
+    const offer = {name: 'Bram', model: 'turbo', preset: '', archive: true, cloned: false, forge: true};
+    const {fetchImpl} = server({writtenSettings: {id: 'mara-1a', name: 'Mara', voice: '', written: false, card_voice: offer,
+        features: {memory: true, notes: true, story: true, presence: true}}});
+    const home = load().start({doc, fetchImpl, navigate() {}});
+    await home.loaded;
+    await home.openSettings({id: 'mara-1a', name: 'Mara', kind: 'companion'});
+    await settle();
+    assert.equal(byId.palSettingsVoiceRow.hidden, true);              // NPC Forge chooses their voice, not this list
+    assert.equal(byId.palSettingsCardVoice.hidden, false);
+    await byId.palSettingsCardVoice.click();
+    assert.equal(byId.cardVoiceDialog.open, true);
+    assert.match(byId.cardVoiceStatus.textContent, /^NPC Forge gives them Bram\. Preview it: NPC Forge asks Voice Lab/);
+    assert.equal(byId.cardVoicePreview.textContent, 'Preview voice file');
+});
+
 const PIP = {id: 'pal-pip-2b', name: 'Pip', vibe: 'sunny', vibe_label: 'Sunny', voice: '', kids: false,
     features: {memory: false, notes: false, story: false, presence: false},
     about: 'Upbeat and encouraging.', traits: ['cheerful', 'warm'],

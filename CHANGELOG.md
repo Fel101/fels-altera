@@ -2,6 +2,20 @@
 
 What changed in each version of Altera, for the people using it. The version is shown at the bottom of Settings.
 
+## 1.2.2 (2026-12-05)
+
+Fixes from a test on an NVIDIA laptop (RTX 5070, 8 GB).
+
+- **A busy port no longer stops a new install.** If another program already uses port 8767 the first time Altera
+  starts, Altera takes a free port between 8775 and 8799 and keeps it in `config.yaml`. After that, or for a port you
+  chose, Altera says which program holds the port and how to give Altera another one, in its message box instead of
+  "Open launcher.log".
+- **Someone from NPC Forge brings their voice.** Importing a character from NPC Forge now offers the voice NPC Forge
+  gives them: open their **Settings** on Home and choose **Review card voice**, the same review as a card's voice. NPC
+  Forge asks Voice Lab for a Cast voice's file only then, so importing stays quick. A voice made from a person's
+  recording still comes only from NPC Forge's own card dialog, which asks for permission and sends the card to Altera's
+  inbox. A voice you chose before stays until you choose another.
+
 ## 1.2.1 (2026-12-02)
 
 Pictures that keep less of your request and say plainly that an AI made them.

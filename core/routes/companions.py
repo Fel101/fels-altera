@@ -158,7 +158,8 @@ def write_companion():
 @bp.route("/api/companions/<avatar_id>", methods=["GET"])
 def written_companion_settings(avatar_id):
     """A written companion's card fields ({written: true, ...}). A companion from NPC Forge is changed in NPC Forge, so it
-    gets only {written: false, id, name, voice, features}: the settings window then offers what Altera keeps itself."""
+    gets only {written: false, id, name, voice, features, card_voice}: the settings window then offers what Altera keeps
+    itself, and the voice NPC Forge gives them to review (core/card_voice.py)."""
     from core import written
     from core.avatars import features_of, kind_of
     store = companion.get_services().avatars
@@ -168,7 +169,8 @@ def written_companion_settings(avatar_id):
         record = store.get(avatar_id) if avatars.valid_id(avatar_id) else None
         if record and kind_of(record) == "companion":
             return (jsonify({"id": avatar_id, "name": record.get("name") or "", "voice": record.get("voice") or "",
-                             "features": features_of(record), "written": False}), 200, {"Cache-Control": "no-store"})
+                             "features": features_of(record), "written": False,
+                             "card_voice": record.get("card_voice") or {}}), 200, {"Cache-Control": "no-store"})
         return jsonify({"error": str(error)}), error.status, {"Cache-Control": "no-store"}
 
 

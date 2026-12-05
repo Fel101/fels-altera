@@ -215,6 +215,19 @@ def runtime_mutex():
         kernel.CloseHandle(handle)
 
 
+def start_problem(log_path, offset):
+    """The last 'Altera could not start: …' line Altera wrote to launcher.log after offset (core.runtime.port_problem
+    says why, e.g. which program holds its port, and what to do), or None."""
+    try:
+        with open(log_path, 'rb') as log:
+            log.seek(offset)
+            text = log.read(1 << 20).decode('utf-8', 'replace')
+    except OSError:
+        return None
+    lines = [line.strip() for line in text.splitlines() if line.strip().startswith('Altera could not start:')]
+    return lines[-1] if lines else None
+
+
 def launch(root):
     while True:
         with runtime_mutex():
@@ -224,6 +237,7 @@ def launch(root):
             release = release_path(root, version)
             environment = managed_env(root)
             environment['ALTERA_MANAGED_LAUNCH'] = '1'
+            started_at = (root / 'launcher.log').stat().st_size if (root / 'launcher.log').is_file() else 0
             with (root / 'launcher.log').open('a', encoding='utf-8') as log:
                 done = subprocess.run([str(installed_python(release, windowless=True)), '-B', 'altera.py', '--open'],
                                       cwd=release, env=environment, stdout=log, stderr=subprocess.STDOUT, check=False)
@@ -236,7 +250,8 @@ def launch(root):
                 continue
         if done.returncode != UPDATE_EXIT:
             if done.returncode:
-                raise ValueError('Altera could not start. Open launcher.log in its installation folder for details.')
+                raise ValueError(start_problem(root / 'launcher.log', started_at)
+                                 or 'Altera could not start. Open launcher.log in its installation folder for details.')
             return
         try:
             notice = apply_download(root)

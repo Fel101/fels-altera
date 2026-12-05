@@ -29,6 +29,11 @@ voice, check its licence badge, and use **Play a sample** to hear it. Altera kee
 is closed. If the Lab is unavailable, Altera says so and uses a local Kokoro service if it is ready. If a previously
 enabled Kokoro service needs to start, a later reply can use it once it is ready.
 
+On a PC with 32 GB of memory, a local chat model and one of Voice Lab's larger voices may not fit at once. Voice Lab
+then holds off loading the voice, and Altera shows the reply with a note instead of speaking it. Ollama keeps a model
+loaded for a few minutes after each answer, so this can last a while. A Kokoro preset voice, or a smaller chat model,
+avoids it.
+
 Altera's own Kokoro is a small service in
 `voice/`, running [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0). It is optional and installed
 separately, because it needs PyTorch, which Altera's own environment does not have.

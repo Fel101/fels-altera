@@ -2,6 +2,21 @@
 
 What changed in each version of Altera, for the people using it. The version is shown at the bottom of Settings.
 
+## 1.2.3 (2026-12-05)
+
+Fixes from a second test on an NVIDIA laptop (RTX 5070, 8 GB).
+
+- **A busy port no longer stops a new install, as 1.2.2 meant.** Setup writes `config.yaml` before Altera first starts,
+  so 1.2.2 never took a free port by itself. Altera now counts its very first start from its saved conversations
+  (there are none yet), so a new install from Setup.exe or the ZIP takes the first free port from 8775 to 8799 when
+  another program has 8767.
+- **Two Alteras no longer share a port on Windows.** A second Altera could start on a port another one was already
+  using, and the browser then reached either of them. Altera now checks the port is really free first, and stops with
+  the usual message if it isn't.
+- **The port message appears once** in the console window, not twice.
+- **Voice and a chat model on 32 GB.** [Voice](docs/VOICE.md#a-local-voice) explains why a reply can come without its
+  voice while a local chat model is loaded.
+
 ## 1.2.2 (2026-12-05)
 
 Fixes from a test on an NVIDIA laptop (RTX 5070, 8 GB).

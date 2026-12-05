@@ -338,37 +338,54 @@ def test_launcher_advertises_the_bound_address_until_exit(runtime_config, monkey
     assert yaml.safe_load(runtime_config.read_text('utf-8')) == settings
 
 
-@pytest.mark.parametrize('first_start, configured', [(True, 8767), (False, 8767), (True, 5001)])
-def test_a_taken_port_is_swapped_for_a_spare_one_only_on_a_new_instances_first_start(runtime_config, monkeypatch,
-                                                                                     first_start, configured):
-    """The RTX 5070 laptop (2026-12-04): something already held 8767 and Altera only said to open launcher.log. On the
-    first start of a new instance (config.yaml just made from config.example.yaml), Altera now takes a spare port and
-    keeps it; a port someone chose, or any later start, stops with a message naming the program that holds it."""
+def _ports(monkeypatch, runtime, taken):
+    """Fake binding the way Windows did on the RTX 5070 laptop: Waitress itself binds a busy port (it sets
+    SO_REUSEADDR), and only the exclusive check before it says the port is taken. Returns the ports tried."""
     from waitress import server
-    from core import runtime
-    settings = yaml.safe_load(runtime_config.read_text('utf-8'))
-    settings['app']['port'] = configured
-    runtime_config.write_text(yaml.safe_dump(settings), 'utf-8')
-    monkeypatch.setattr(runtime, '_new_instances', {str(runtime.root())} if first_start else set())
-    monkeypatch.setattr(runtime, '_port_owner', lambda port: ('OtherApp.exe', 4242))
-    taken = {configured, runtime.SPARE_PORTS[0]}
     tried = []
 
-    def bind(application, **options):
-        tried.append(options['port'])
-        if options['port'] in taken:  # what Windows says when another socket holds the port
+    def claim(host, port):
+        tried.append(port)
+        if port in taken:   # what Windows says when another socket holds the port
             raise PermissionError(13, 'An attempt was made to access a socket in a way forbidden', None, 10013)
+
+    def bind(application, **options):
         return SimpleNamespace(effective_host='127.0.0.1', effective_port=options['port'], run=lambda: None,
                                close=lambda: None)
 
+    monkeypatch.setattr(runtime, '_claim', claim)
     monkeypatch.setattr(server, 'create_server', bind)
+    monkeypatch.setattr(runtime, '_port_owner', lambda port: ('OtherApp.exe', 4242))
+    return tried
+
+
+@pytest.mark.parametrize('used, configured', [(False, 8767), (True, 8767), (False, 5001)])
+def test_a_taken_port_is_swapped_for_a_spare_one_only_on_a_new_instances_first_start(runtime_config, monkeypatch, caplog,
+                                                                                     used, configured):
+    """The RTX 5070 laptop (2026-12-04): something already held 8767 and Altera only said to open launcher.log. On the
+    first start of a new instance, Altera now takes a spare port and keeps it; a port someone chose, or any start of an
+    instance that has been used, stops with a message naming the program that holds it. Setup copies config.yaml
+    before that first start (the laptop, 2026-12-05), so a new instance is one without conversations.db yet."""
+    import sqlite3
+    from core import runtime
+    settings = yaml.safe_load(runtime_config.read_text('utf-8'))
+    settings['app']['port'] = configured
+    runtime_config.write_text(yaml.safe_dump(settings), 'utf-8')       # config.yaml made by setup, as on the laptop
+    if used:
+        data_path('conversations.db').parent.mkdir(parents=True, exist_ok=True)
+        sqlite3.connect(data_path('conversations.db')).close()
+    monkeypatch.setattr(runtime, '_new_instances', set())
+    tried = _ports(monkeypatch, runtime, {configured, runtime.SPARE_PORTS[0]})
     app = create_app(autostart=False)
-    if first_start and configured == 8767:
+    if not used and configured == 8767:
         runtime.main(app, args=SimpleNamespace(dev=False, open=False))
         spare = runtime.SPARE_PORTS[1]
         assert tried == [8767, runtime.SPARE_PORTS[0], spare]
         settings['app']['port'] = spare
         assert yaml.safe_load(runtime_config.read_text('utf-8')) == settings  # only the port changed
+        tried.clear()
+        runtime.main(app, args=SimpleNamespace(dev=False, open=False))     # the next start keeps the saved port
+        assert tried == [spare]
         return
     with pytest.raises(SystemExit) as stopped:
         runtime.main(app, args=SimpleNamespace(dev=False, open=False))
@@ -378,6 +395,55 @@ def test_a_taken_port_is_swapped_for_a_spare_one_only_on_a_new_instances_first_s
                               'Close OtherApp.exe, or give Altera another port: in ')
     assert str(runtime_config) in message and f'change port: {configured} to a free port such as 87' in message
     assert yaml.safe_load(runtime_config.read_text('utf-8')) == settings
+    logged = [record for record in caplog.records if record.getMessage() == message]
+    assert len(logged) == 1 and logged[0].console is False                 # altera.log only; the exit prints it
+
+
+def test_a_first_start_passes_the_ports_other_alteras_hold(runtime_config, monkeypatch):
+    """The laptop's installed Altera listened on 8775 and its ZIP copy on 8776, and GiMATE held 8767: a new copy takes
+    8777, in Waitress and in the dev server alike."""
+    from werkzeug import serving
+    from core import runtime
+    monkeypatch.setattr(runtime, '_new_instances', set())
+    tried = _ports(monkeypatch, runtime, {8767, 8775, 8776})
+    monkeypatch.setattr(serving, 'make_server', lambda host, port, app, threaded: SimpleNamespace(
+        server_address=(host, port), serve_forever=lambda: None, server_close=lambda: None))
+    app = create_app(autostart=False)
+    runtime.main(app, args=SimpleNamespace(dev=True, open=False))
+    assert tried == [8767, 8775, 8776, 8777]
+    assert yaml.safe_load(runtime_config.read_text('utf-8'))['app']['port'] == 8777
+
+
+def test_the_port_message_is_shown_once_in_the_console(runtime_config):
+    """It went to the console twice: logged, then printed as Altera stopped. The installer's launcher reads the printed
+    line from launcher.log, so the logged one now goes to altera.log only."""
+    create_app(autostart=False)
+    console = [h for h in logging.getLogger().handlers if getattr(h, 'altera_console', False)]
+    assert console
+    quiet = logging.LogRecord('core.runtime', logging.ERROR, __file__, 1, 'Altera could not start: x', None, None)
+    quiet.console = False
+    loud = logging.LogRecord('core.runtime', logging.ERROR, __file__, 1, 'Something else', None, None)
+    assert all(not h.filter(quiet) and h.filter(loud) for h in console)
+
+
+@pytest.mark.skipif(os.name != 'nt', reason="Windows' SO_REUSEADDR lets a second socket share a listening port")
+def test_a_port_another_altera_listens_on_is_busy_on_windows():
+    """What the laptop showed: a socket with SO_REUSEADDR, as Waitress makes, binds a port another one of the same
+    user listens on. The exclusive check before Altera binds refuses it."""
+    import socket
+    from core import runtime
+    with socket.socket() as holder:
+        holder.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        holder.bind(('127.0.0.1', 0))
+        holder.listen()
+        port = holder.getsockname()[1]
+        with socket.socket() as sharer:
+            sharer.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sharer.bind(('127.0.0.1', port))                                 # what let two Alteras run on 8775
+        with pytest.raises(OSError) as failed:
+            runtime._claim('127.0.0.1', port)
+        assert runtime._port_busy(failed.value)
+        assert runtime._free_spare_port('127.0.0.1') != port or port not in runtime.SPARE_PORTS
 
 
 def test_the_message_for_a_taken_port_without_a_known_owner_says_how_to_find_it(runtime_config, monkeypatch):

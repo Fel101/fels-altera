@@ -18,8 +18,9 @@ from core.version import SUITE_API, VERSION
 LOGGER = logging.getLogger(__name__)
 _lock = threading.RLock()
 _started = set()
-# Instances whose config.yaml this process made from config.example.yaml: their first start, when Altera may pick
-# another port by itself (nobody chose 8767 there, and no browser has saved anything for its address yet).
+# Instances on their first start (no conversations.db yet when prepare() ran): Altera may pick another port by itself
+# there, since no browser has saved anything for its address yet. Setup copies config.yaml before that first start, so
+# a missing config.yaml alone says nothing (the RTX 5070 laptop, 2026-12-05); setup never makes the database.
 _new_instances = set()
 # Where a first start looks when 8767 is taken: past every port the suite gives its apps (fels_suite.PORTS).
 SPARE_PORTS = range(8775, 8800)
@@ -59,6 +60,9 @@ def configure_logging():
     if not any(getattr(h, 'altera_console', False) for h in logger.handlers):
         handler = logging.StreamHandler()
         handler.altera_console = True
+        # A record logged with extra={'console': False} goes to altera.log only: the message it carries is printed
+        # once on its own when Altera stops (the installer's launcher reads that line from launcher.log).
+        handler.addFilter(lambda record: getattr(record, 'console', True))
         logger.addHandler(handler)
     for handler in logger.handlers:
         if getattr(handler, 'altera_file', False) or getattr(handler, 'altera_console', False):
@@ -73,9 +77,10 @@ def prepare():
         home = root()
         home.mkdir(parents=True, exist_ok=True)
         config_path = home / 'config.yaml'
+        if not data_path('conversations.db').exists():
+            _new_instances.add(str(home))
         if not config_path.exists():
             shutil.copyfile(CODE_ROOT / 'config.example.yaml', config_path)
-            _new_instances.add(str(home))
         if home != CODE_ROOT:
             for source, target in [('personality.yaml', 'personality.yaml')]:
                 path = home / target
@@ -178,7 +183,12 @@ def main(app=None, *, args=None):
         app.debug = True
         debugger = DebuggedApplication(app, evalex=True)
         debugger.trusted_hosts.append(host)
-        server = make_server(host, port, debugger, threaded=True)
+
+        def listen(port):
+            _claim(host, port)
+            return make_server(host, port, debugger, threaded=True)
+
+        server, port = _listen(listen, host, port)
         bound_host, bound_port = server.server_address[:2]
         run, close = server.serve_forever, server.server_close
     else:
@@ -189,6 +199,7 @@ def main(app=None, *, args=None):
         # Keep raw Serve headers for the loopback + host + HTTPS + identity checks in remote_access.
         # No proxy middleware rewrites remote_addr from an untrusted forwarded header.
         def listen(port):
+            _claim(host, port)
             return create_server(app, host=host, port=port, threads=8, max_request_body_size=MAX_ARCHIVE_BYTES + 65536,
                                  clear_untrusted_proxy_headers=False,
                                  **({'asyncore_loop_timeout': .5} if installed else {}))
@@ -262,7 +273,7 @@ def _listen(listen, host, port):
                            port, spare)
             return server, spare
     message = port_problem(host, port, problem)
-    LOGGER.error('%s', message)
+    LOGGER.error('%s', message, extra={'console': False})
     raise SystemExit(message)
 
 
@@ -297,15 +308,29 @@ def _port_owner(port):
     return (row[0] if len(row) > 1 and row[1] == pid else 'a program'), int(pid)
 
 
+def _probe(host, port):
+    """Bind host:port alone for a moment (exclusively on Windows), raising the OSError a busy port gives."""
+    import socket
+    with socket.socket(socket.AF_INET6 if ':' in host else socket.AF_INET) as probe:
+        if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        probe.bind((host, port))
+
+
+def _claim(host, port):
+    """Before Waitress or the dev server binds: on Windows, fail as a busy port does when another program listens there.
+    Both servers set SO_REUSEADDR, and on Windows that lets a second program of the same user bind a port that is in use,
+    so two Alteras answered on one port and a browser reached either (the RTX 5070 laptop, 2026-12-05). A program of
+    another user (GiMATE on 8767) was refused all along. Elsewhere SO_REUSEADDR never shares a listening port."""
+    if os.name == 'nt':
+        _probe(host, port)
+
+
 def _free_spare_port(host):
     """A spare port nothing listens on now, to suggest; the first spare port when none can be checked."""
-    import socket
     for port in SPARE_PORTS:
         try:
-            with socket.socket(socket.AF_INET6 if ':' in host else socket.AF_INET) as probe:
-                if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
-                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-                probe.bind((host, port))
+            _probe(host, port)
             return port
         except OSError:
             continue

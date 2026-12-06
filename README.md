@@ -104,7 +104,8 @@ If you are running Altera from source, follow these steps.
    use LM Studio to download it. Choose **Check again** when it appears.
 4. Use a model that answers the short test message, then choose **Finish and choose a starter**. Add one of the starter
    characters on **Home** and say hello, or make a pal of your own.
-   A new install uses **http://127.0.0.1:8767**, and existing instances keep the port in `config.yaml`.
+   A new install uses **http://127.0.0.1:8767**. If another program already has that port the first time Altera
+   starts, Altera takes the first free port from 8775 to 8799 instead and keeps it in `config.yaml`.
 
 `--models` downloads the memory and microphone models. Leave it off to set up without them: setup will say they're
 missing, and you can run it again later with `--models`. If the model doesn't answer, the first page says what to

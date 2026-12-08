@@ -81,10 +81,12 @@ def test_search_is_off_unless_its_own_section_says_on():
 
 
 def test_a_tool_probe_that_cannot_reach_the_model_asks_again_next_turn(monkeypatch):
+    import httpx
     import openai
     engine = ChatEngine({'web_search': {'enabled': True}}, {'name': 'Synthetic', 'traits': []})
     answers = [RuntimeError('LLM call failed after 3 attempts'), 'hello']
-    answers[0].__cause__ = openai.APIConnectionError(request=None)                 # LM Studio not started yet
+    answers[0].__cause__ = openai.APIConnectionError(                             # LM Studio not started yet
+        request=httpx.Request('POST', 'http://127.0.0.1:1234/v1/chat/completions'))
     probes = []
 
     def chat(*args, **kwargs):

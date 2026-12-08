@@ -68,9 +68,14 @@ def test_ask_raises_when_the_model_cannot_be_reached(model):
     assert len(model.requests) == llm.MAX_RETRIES and model.models() == [CHAT_MODEL]
 
 
+def _request():
+    import httpx                                                           # newer openai clients read the request's headers
+    return httpx.Request("POST", "http://chat.example/v1/chat/completions")
+
+
 def _status_error(cls, code):
     import httpx
-    response = httpx.Response(code, request=httpx.Request("POST", "http://chat.example/v1/chat/completions"))
+    response = httpx.Response(code, request=_request())
     return cls(f"HTTP {code}", response=response, body=None)
 
 
@@ -81,7 +86,7 @@ def _status_error(cls, code):
     (lambda: ValueError("an answer the client could not read"), 1),
     (lambda: _status_error(openai.RateLimitError, 429), llm.MAX_RETRIES),  # busy, or failing for a moment: try again
     (lambda: _status_error(openai.InternalServerError, 503), llm.MAX_RETRIES),
-    (lambda: openai.APITimeoutError(request=None), llm.MAX_RETRIES),
+    (lambda: openai.APITimeoutError(request=_request()), llm.MAX_RETRIES),
     (lambda: ConnectionError("not up yet"), llm.MAX_RETRIES),
 ])
 def test_only_a_failure_that_may_pass_is_tried_again(model, error, tries):

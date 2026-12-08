@@ -1260,6 +1260,23 @@ test('starter characters are offered with their pictures, and only Add imports o
     assert.deepEqual(went, ['/?starter=1']);
 });
 
+test('a starter whose card carries a voice offers it for review before the chat, as an imported card does', async () => {
+    const {doc, byId, fetchImpl} = starterPage((url, method) => method === 'POST'
+        ? [201, {id: 'ottilie-mere', card_id: 'ottilie-mere', card_voice: {name: 'Audition', archive: true, forge: true}}]
+        : [200, {starters: [{key: 'ottilie-mere', name: 'Ottilie Mere', line: ''}]}]);
+    for (const id of ['cardVoiceDialog', 'cardVoiceTitle', 'cardVoiceStatus', 'cardVoiceTerms', 'cardVoiceUse', 'cardVoiceEnable',
+        'cardVoicePreview', 'cardVoiceLeave', 'cardVoiceConsent']) byId[id] = new Element(/Use|Enable|Preview|Leave/.test(id) ? 'button' : 'div');
+    const went = [];
+    const home = load().start({doc, fetchImpl, navigate: url => went.push(url)});
+    await home.loaded; await tick(); await tick();
+    await descendants(byId.homeStartersList.children[0]).find(node => node.tag === 'button').click();
+    assert.equal(byId.cardVoiceDialog.open, true);
+    assert.match(byId.cardVoiceStatus.textContent, /Audition/);
+    assert.deepEqual(went, []);                                         // the chat waits until the voice is reviewed or left
+    await byId.cardVoiceLeave.click();
+    assert.deepEqual(went, ['/?starter=1']);
+});
+
 test('a starter that cannot be added says why and stays offered; with none left the section hides', async () => {
     const offered = [{key: 'lorraine-malone', name: 'Lorraine Malone', line: 'A crook.'}];
     const {doc, byId, fetchImpl} = starterPage((url, method) => method === 'POST'

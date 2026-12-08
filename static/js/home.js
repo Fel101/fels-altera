@@ -342,12 +342,14 @@
             }
             if (!result) return;
             await Promise.all([load(), loadStarters()]);
-            navigate('/?starter=1');
+            // A starter's card can carry the voice NPC Forge made for it: offer it as an imported card's is offered.
+            if (result.card_voice?.name && $('cardVoiceDialog')) openCardVoice(result.card_id, result.card_voice, false, '/?starter=1');
+            else navigate('/?starter=1');
         }
 
         // ---- optional voice selection after importing a card --------------------------------------------------------
-        function openCardVoice(id, offer, fromSettings = false) {
-            state.cardVoice = {id, offer, fromSettings, review: null, busy: false};
+        function openCardVoice(id, offer, fromSettings = false, after = '/') {
+            state.cardVoice = {id, offer, fromSettings, after, review: null, busy: false};
             if (fromSettings) closeDialog('palSettingsDialog');
             $('cardVoiceTitle').textContent = 'Voice from the card';
             $('cardVoiceStatus').textContent = offer.forge
@@ -369,7 +371,7 @@
             closeDialog('cardVoiceDialog');
             state.cardVoice = null;
             if (!context.fromSettings) {
-                navigate('/');
+                navigate(context.after || '/');
                 return;
             }
             showDialog('palSettingsDialog');

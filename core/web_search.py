@@ -34,8 +34,9 @@ class SearchResult:
 
 @dataclass
 class SearchConfig:
-    """Configuration for web search."""
-    enabled: bool = True
+    """Configuration for web search. Off unless config.yaml's web_search section says `enabled: true` (the README's
+    "off at first"; a config.yaml without the section used to turn it on)."""
+    enabled: bool = False
     default_provider: str = "duckduckgo"
     providers: dict[str, dict] = None
     max_results: int = 5
@@ -284,13 +285,12 @@ class WebSearcher:
 
 
 def create_web_searcher(config: dict | None = None) -> WebSearcher:
-    """Factory function to create WebSearcher from config dict."""
-    if not config:
+    """A WebSearcher from config.yaml's web_search section, and only that section: off when it is missing."""
+    ws_config = (config or {}).get("web_search") if isinstance(config, dict) else None
+    if not isinstance(ws_config, dict):
         return WebSearcher()
-
-    ws_config = config.get("web_search", config) or config.get("web_search", {})
     search_config = SearchConfig(
-        enabled=ws_config.get("enabled", True),
+        enabled=ws_config.get("enabled", False) is True,
         default_provider=ws_config.get("default_provider", "duckduckgo"),
         providers=ws_config.get("providers", {}),
         max_results=ws_config.get("max_results", 5),

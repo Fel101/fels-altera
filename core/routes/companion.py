@@ -325,7 +325,8 @@ def _shared_recipients(services, scope):
             if primary is not None and fallback is not None:
                 return imagegen.FallbackBackend(primary, fallback)
             return primary or fallback
-        if not isinstance(item, (imagegen.SenseNovaBackend, imagegen.WorkflowBackend)) or item.comfy is not services.comfy:
+        if (not isinstance(item, (imagegen.BuiltInBackend, imagegen.SenseNovaBackend, imagegen.MossEditBackend,
+                                  imagegen.WorkflowBackend)) or item.comfy is not services.comfy):
             raise ValueError('The configured image backend cannot be reviewed.')
         if isinstance(item, imagegen.WorkflowBackend) and not item.accepts_shared_references():
             return None
@@ -511,9 +512,18 @@ def delete_photo(photo_id):
 # Status
 # ============================================================
 
+def _built_in(services):
+    """The built-in picture engine (SenseNova U1.6 or MOSS-Image Edit) the services use, or None for a test's stand-in."""
+    from core import imagegen
+    built_in = getattr(services.photos.backend_for, "built_in", None)
+    return built_in if isinstance(built_in, imagegen.BuiltInBackend) else None
+
+
 @bp.route("/api/imagegen/status", methods=["GET"])
 def imagegen_status():
-    """Is ComfyUI reachable, and which vision model does the age check use? (Makes a short network call.)"""
+    """Is ComfyUI reachable, which built-in engine draws and how long it takes on this card, and which vision model does the
+    age check use? (Makes a few short network calls.)"""
+    from core import imagegen
     s = companion.get_services()
     cfg = s.imagegen_config
     try:
@@ -521,9 +531,33 @@ def imagegen_status():
         model = (cfg.get("age_check") or {}).get("model") or LLMClient.get_instance(s.config).model
     except Exception:
         model = None
+    built_in = _built_in(s)
+    report = imagegen.engine_report(s.comfy, built_in.setting if built_in else "auto")
+    comfy = {key: report[key] for key in ("online", "error", "missing") if key in report}
     return jsonify({
-        "comfy": s.comfy.health(),
+        "comfy": comfy,
+        "engine": {key: report.get(key) for key in ("setting", "engine", "card_gb", "ram_mb", "engines")},
         "quality": s.photos.quality,
         "age_check_model": model,
         "forge_available": s.avatars.forge_available(),
     })
+
+
+@bp.route("/api/imagegen/engine", methods=["POST"])
+def imagegen_engine():
+    """Choose the built-in engine: auto, sensenova or moss. Saved as imagegen.engine in config.yaml; Altera never changes it."""
+    from core import imagegen
+    from core.config import get_config, save_config
+    if _cross_site():
+        return _forbidden()
+    data = request.get_json(silent=True) or {}
+    setting = data.get("engine") if isinstance(data, dict) else None
+    if setting not in imagegen.ENGINE_SETTINGS:
+        return jsonify({"error": "Choose auto, sensenova or moss."}), 400
+    config = copy.deepcopy(get_config())
+    config["imagegen"] = {**(config.get("imagegen") or {}), "engine": setting}
+    save_config(config)
+    built_in = _built_in(companion.get_services())
+    if built_in:
+        built_in.setting = setting
+    return jsonify({"setting": setting})

@@ -143,15 +143,26 @@ CLONED = [
     {'name': 'Ash', 'kind': 'cast', 'model': 'turbo', 'ready': True, 'made_from': 'words'},
     {'name': 'Old', 'kind': 'cast', 'model': 'turbo', 'ready': True},                       # Voice Lab 1.0.0 does not say
     {'name': 'Odd', 'kind': 'cast', 'model': 'turbo', 'ready': True, 'made_from': 'a mystery'},
+    # Voice Lab 1.1.0: the Voice Slate clip carried both of the speaker's statements, or only one
+    {'name': 'Mira', 'kind': 'cast', 'model': 'turbo', 'ready': True, 'made_from': 'recording',
+     'adult_use_confirmed': True, 'speaker_adult_confirmed': True},
+    {'name': 'Ida', 'kind': 'cast', 'model': 'turbo', 'ready': True, 'made_from': 'recording',
+     'adult_use_confirmed': True},
+    {'name': 'Tess', 'kind': 'cast', 'model': 'turbo', 'ready': True, 'made_from': 'recording',
+     'adult_use_confirmed': 'yes', 'speaker_adult_confirmed': 1},
 ]
 
 
 def test_the_catalogue_keeps_what_the_lab_says_each_voice_is_made_from(lab):
     _, routes = lab
     routes[(PORT, '/api/voices')] = {'voices': CLONED}
-    made = {row['id']: row['made_from'] for row in voicelab.catalogue().voices}
-    assert made == {'af_heart': 'model', 'Rosa': 'recording', 'Ash': 'words', 'Old': None, 'Odd': None}
-    assert [name for name, value in made.items() if voicelab.refusal({'made_from': value})] == ['Rosa', 'Old', 'Odd']
+    voices = {row['id']: row for row in voicelab.catalogue().voices}
+    made = {name: row['made_from'] for name, row in voices.items()}
+    assert made == {'af_heart': 'model', 'Rosa': 'recording', 'Ash': 'words', 'Old': None, 'Odd': None,
+                    'Mira': 'recording', 'Ida': 'recording', 'Tess': 'recording'}
+    assert [name for name, row in voices.items() if row['stated']] == ['Mira']
+    assert [name for name, row in voices.items() if voicelab.refusal(row)] == ['Rosa', 'Old', 'Odd', 'Ida', 'Tess']
+    assert voicelab.refusal({'made_from': None, 'stated': True}) == voicelab.UNTRACED_VOICE   # only a traced recording
 
 
 def test_an_optional_level_never_speaks_with_a_voice_cloned_from_a_recording(lab, altera_config, monkeypatch):
@@ -173,6 +184,9 @@ def test_an_optional_level_never_speaks_with_a_voice_cloned_from_a_recording(lab
     with pytest.raises(tts.TTSUnavailable, match='does not say whether'):
         tts.synthesize_long('Hello there.', person_voice='Old', notice=messages.append)
     assert messages == [voicelab.PERSON_VOICE, voicelab.UNTRACED_VOICE] and spoken() == []
+    with pytest.raises(tts.TTSUnavailable, match='18 or older'):
+        tts.synthesize_long('Hello there.', person_voice='Ida')                              # one statement is not enough
+    assert tts.synthesize_long('Hello there.', person_voice='Mira') and spoken() == ['Mira']  # both: it speaks
     assert tts.synthesize_long('Hello there.', person_voice='Ash') and spoken() == ['Ash']
     assert tts.synthesize_long('Hello there.', person_voice='af_heart') and spoken() == ['af_heart']
 

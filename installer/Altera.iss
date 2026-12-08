@@ -135,7 +135,7 @@ begin
   if not SetupWorked then
     SuppressibleMsgBox(Problem, mbError, MB_OK, IDOK)
   else if not WizardSilent() and LoadStringFromFile(ExpandConstant('{app}\setup-warnings.txt'), Warnings) then
-    SuppressibleMsgBox(String(Warnings), mbInformation, MB_OK, IDOK);
+    SuppressibleMsgBox(UTF8Decode(Warnings), mbInformation, MB_OK, IDOK);   { setup-warnings.txt is UTF-8 }
 end;
 
 function GetCustomSetupExitCode(): Integer;

@@ -74,7 +74,7 @@ starting model based on this PC's memory. Small models are quicker but follow in
 | --- | --- | --- |
 | Memory and microphone models | Companions keep memories; you can speak instead of type, or call hands-free | About 230 MB, downloaded once by `setup.bat --models` |
 | [A local voice](docs/VOICE.md#a-local-voice) | Replies read aloud by Kokoro, on your PC | 1 to 2 GB of packages plus about 350 MB of model and voices. On the CPU of the PC it was measured on, a 4-second sentence took about 10 seconds to make. A GPU is opt-in |
-| [Pictures](docs/AVATARS.md) | Companions send pictures of themselves in the chat | Needs [ComfyUI](https://github.com/Comfy-Org/ComfyUI) and a strong GPU. On a 32 GB GPU, a picture took about 20 s with the built-in SenseNova U1.6 (30 s for the first) and 35 s with Qwen-Image-Edit. SenseNova needs about 18 GB of free video memory, the heaviest engines about 29 GB |
+| [Pictures](docs/AVATARS.md) | Companions send pictures of themselves in the chat | Needs [ComfyUI](https://github.com/Comfy-Org/ComfyUI) and a graphics card. On a 32 GB GPU, a picture took about 20 s with the built-in SenseNova U1.6 (30 s for the first) and 35 s with Qwen-Image-Edit. On 8 to 16 GB cards ComfyUI borrows the PC's RAM and a picture takes about a minute; where RAM is short, Altera uses MOSS-Image Edit instead. The heaviest engines need about 29 GB |
 | [Phone access](docs/ANDROID_TAILSCALE.md) | The same chats on your phone | A free [Tailscale](https://tailscale.com) account |
 
 [NPC Forge](https://github.com/Fel101/fels-npc-forge) paints portraits from descriptions and creates characters with

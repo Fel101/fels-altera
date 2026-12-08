@@ -187,7 +187,8 @@ Source: [`companion.py`](../core/routes/companion.py).
 | `GET` | `/api/photos/<photo_id>/image` | Private picture file. |
 | `POST` | `/api/photos/<photo_id>/reroll` | Generate a replacement picture. |
 | `DELETE` | `/api/photos/<photo_id>` | Remove a picture. |
-| `GET` | `/api/imagegen/status` | Is ComfyUI reachable, and which vision model does the age check use? (Makes a short network call.). |
+| `GET` | `/api/imagegen/status` | Is ComfyUI reachable, which built-in engine draws (`engine`: the setting, the engine in use, the card size and RAM, and each engine's missing files and measured time here), and which vision model does the age check use? (Makes a few short network calls.) |
+| `POST` | `/api/imagegen/engine` | `{engine}`: `auto`, `sensenova` or `moss`. Saved as `imagegen.engine` in `config.yaml`. 400 for any other value, 403 cross-site. |
 
 Screenshot scope uses an empty `avatar_id` for the default conversation. A screenshot request ID starts with `shot_`
 followed by 32 lowercase hex digits. A matching retry uses the same turn. The model review binds the recipient to the

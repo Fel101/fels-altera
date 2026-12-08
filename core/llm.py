@@ -20,7 +20,7 @@ from core import suite_gpu
 
 
 # ============================================================
-# Configuration defaults (mirrors config.py; can be overridden)
+# Configuration defaults (config.yaml's llm section overrides them)
 # ============================================================
 
 DEFAULT_BASE_URL = "http://localhost:1234/v1"
@@ -98,6 +98,17 @@ def _sampling_from(config: dict) -> dict:
     """The optional sampler settings that are set in config.yaml (llm.sampling)."""
     from core.sampling import app_settings
     return app_settings(config)["sampling"]
+
+
+def _transient(error) -> bool:
+    """Whether a failed call may succeed if it is tried again: no connection (the model server still starting), a timeout,
+    the server busy (429) or failing (5xx). Anything else, a 4xx refusal included, fails the same way every time."""
+    import openai
+    if isinstance(error, openai.APIConnectionError):          # APITimeoutError is one
+        return True
+    if isinstance(error, openai.APIStatusError):
+        return error.status_code == 429 or error.status_code >= 500
+    return isinstance(error, (ConnectionError, TimeoutError))
 
 
 class LLMClient:
@@ -282,7 +293,8 @@ class LLMClient:
             return self._chat_with_retry(client, messages, tools=tools, tool_executor=tool_executor)
 
     def _chat_with_retry(self, client, messages: list[dict], tools=None, tool_executor=None) -> str:
-        """Chat with retry logic for transient failures."""
+        """Chat, trying again after a failure that may pass (see _transient). A refusal, such as a wrong model name or
+        key, fails the same way every time, so it is reported at once instead of after two waits."""
         last_error = None
         for attempt in range(MAX_RETRIES):
             from core.turns import CURRENT_TURN
@@ -295,12 +307,14 @@ class LLMClient:
                 raise
             except Exception as e:
                 last_error = e
+                if not _transient(e):
+                    raise RuntimeError(f"LLM call failed: {e}") from e
                 if attempt < MAX_RETRIES - 1:
                     if turn:
                         turn.cancel.wait(RETRY_DELAY_S * (attempt + 1))
                     else:
                         time.sleep(RETRY_DELAY_S * (attempt + 1))
-        raise RuntimeError(f"LLM call failed after {MAX_RETRIES} attempts: {last_error}")
+        raise RuntimeError(f"LLM call failed after {MAX_RETRIES} attempts: {last_error}") from last_error
 
     def _chat_once_or_with_tools(self, client, messages: list[dict], tools=None, tool_executor=None) -> str:
         """Run a chat completion, executing tool calls and continuing the model turn."""

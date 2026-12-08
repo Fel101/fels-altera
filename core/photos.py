@@ -14,6 +14,7 @@ A blocked or discarded picture is never written to disk. Pictures live in data/p
 served only through no-store routes.
 """
 import datetime
+import functools
 import hashlib
 import json
 import logging
@@ -28,7 +29,8 @@ import uuid
 from pathlib import Path
 
 from core import addons, adult, kids, picture_label, safety
-from core.imagegen import FULL_LENGTH, QUALITY, FallbackBackend, ImageGenError, SenseNovaBackend
+from core.imagegen import (ENGINE_NAMES, FULL_LENGTH, QUALITY, BuiltInBackend, FallbackBackend, ImageGenError, MossEditBackend,
+                           SenseNovaBackend)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -135,16 +137,20 @@ def match_score(wanted: set, candidate: set) -> float:
     return len(wanted & candidate) / min(len(wanted), 5)
 
 
-SENSENOVA_NAME = "SenseNova U1.6"
+SENSENOVA_NAME = ENGINE_NAMES["sensenova"]
 PICTURE_LABEL_MARKER = ".pictures-labelled"       # written once the pictures saved before this release are labelled
 
 
 def _drawn_by(backend) -> tuple:
-    """The model names a picture is labelled with. Only the built-in SenseNova U1.6 is named, and only when it drew the picture:
-    a ComfyUI workflow's models are not recorded, so none are named for one."""
+    """The model names a picture is labelled with. Only a built-in engine (SenseNova U1.6 or MOSS-Image Edit) is named, and only
+    when it drew the picture: a ComfyUI workflow's models are not recorded, so none are named for one."""
     if isinstance(backend, FallbackBackend):
         backend = backend.fallback if backend.last_note else backend.primary
-    return (SENSENOVA_NAME,) if isinstance(backend, SenseNovaBackend) else ()
+    if isinstance(backend, BuiltInBackend):
+        return (ENGINE_NAMES[backend.last_engine],) if backend.last_engine in ENGINE_NAMES else ()
+    if isinstance(backend, SenseNovaBackend):
+        return (ENGINE_NAMES["sensenova"],)
+    return (ENGINE_NAMES["moss"],) if isinstance(backend, MossEditBackend) else ()
 
 
 def _now() -> str:
@@ -341,7 +347,7 @@ class PhotoService:
     def public(rec: dict) -> dict:
         result = {k: rec.get(k) for k in ("id", "avatar_id", "session_id", "status", "reason", "scene", "level", "created",
                                            "finished", "age_checked", "source", "superseded_by", "required_level", "premade",
-                                           "label")}
+                                           "label", "engine", "expected_seconds", "slow")}
         if result["required_level"] and not adult.visible(result["required_level"]):
             result.update(required_level=None, reason="The picture did not pass the content rules.")
         # Altera only creates or imports generated companion images. This public
@@ -930,6 +936,12 @@ class PhotoService:
                 unload_models()
             backend = self.backend_for(rec["level"])
             render = backend.render
+            if isinstance(backend, BuiltInBackend):
+                # Which engine, and about how long it takes on this card: the chat says so while a slow picture is drawn.
+                plan = backend.plan()
+                render = functools.partial(backend.render, engine=plan["engine"])
+                rec.update(engine=ENGINE_NAMES[plan["engine"]], expected_seconds=plan["seconds"], slow=plan["slow"])
+                self._save(rec)
             hook = addons.picture_engine(rec["level"])
             if hook is None:
                 png = render(refs, prompt["positive"], prompt["negative"], rec["seed"], (width, height), steps)

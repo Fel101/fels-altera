@@ -678,10 +678,11 @@ class ChatEngine:
             with self._tools_lock:
                 if self._supports_tools is None:
                     self._supports_tools = self._server_accepts_tools()
-        return self._supports_tools
+        return bool(self._supports_tools)
 
-    def _server_accepts_tools(self) -> bool:
-        """Whether the endpoint accepts a request carrying `tools` at all.
+    def _server_accepts_tools(self) -> bool | None:
+        """Whether the endpoint accepts a request carrying `tools` at all; None when it could not be asked (the model server
+        not up yet, a timeout), so the next turn asks again instead of turning web search off until a restart.
 
         This is not a test of how well the model uses tools — it cannot be, from one probe — and it no longer claims
         to be one. It answers the only question the caller can act on: a backend that rejects the `tools` parameter
@@ -705,6 +706,10 @@ class ChatEngine:
                 self.llm_client.chat(probe_messages, stream=False, tools=[probe_tool])
             return True
         except Exception as e:
+            from core.llm import _transient
+            if _transient(e.__cause__ or e):
+                LOGGER.info("Could not ask the model server whether it takes tools (%s); the next turn asks again.", e)
+                return None
             LOGGER.info("This backend rejects tool definitions, so chat will run without them: %s", e)
             return False
 

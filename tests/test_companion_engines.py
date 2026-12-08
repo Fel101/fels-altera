@@ -200,7 +200,7 @@ def test_the_config_takes_a_plain_path_or_a_big_model_entry(comfy, tmp_path):
                                          "suggestive": {"path": "content/workflows/qwen_edit_2511_lightning.json", "min_free_ram_gb": 36},
                                          "explicit": {"path": "content/workflows/qwen_edit_2511_lightning.json", "min_free_ram_gb": 36}}}}
     for_level = imagegen.backend_factory(config, HERE, comfy=comfy)
-    assert isinstance(for_level("off"), imagegen.SenseNovaBackend) and for_level("romantic") is for_level("off")
+    assert isinstance(for_level("off"), imagegen.BuiltInBackend) and for_level("romantic") is for_level("off")
     suggestive, explicit = for_level("suggestive"), for_level("explicit")
     assert isinstance(explicit, WorkflowBackend) and explicit.min_free_ram_gb == 36 and suggestive is explicit     # one instance per file
     plain = imagegen.backend_factory({"imagegen": {"workflow_fallback": False, "workflows": {"explicit": str(WORKFLOW)}}}, HERE, comfy=comfy)("explicit")

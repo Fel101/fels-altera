@@ -317,7 +317,7 @@
                 </div>
                 {% if starter_chat %}
                 <p id="starterChatGuide" class="setting-hint">Send a message to get your first text reply. If the provider is unavailable, <a href="/setup?check=1">check the connection and model</a>.</p>
-                <p id="starterSpeechGuide" class="setting-hint" role="status" hidden>Want to hear the next reply? Open <button type="button" class="settings-btn" data-click="toggleSettings">Settings</button> and choose a voice under Voice.</p>
+                <p id="starterSpeechGuide" class="setting-hint" role="status" hidden>Want to hear the next reply? Open <button type="button" class="settings-btn" data-click="toggleSettings">Settings</button> and choose a voice under Voice, or give them their own in their settings on <a href="/home">Home</a>.</p>
                 {% endif %}
                 
                 <form class="message-form" id="messageForm" data-submit="sendMessage" data-pass="event">
@@ -530,6 +530,13 @@
                     <button type="button" class="companion-btn" data-click="openAvatarModal">Manage companions and pictures</button>
                     <button type="button" class="companion-btn danger" id="avatarDelete" data-click="deleteActiveAvatar" hidden>Delete…</button>
                     <p class="setting-hint" id="imagegenStatus"></p>
+                    <label for="imageEngine">Picture engine</label>
+                    <select id="imageEngine" aria-describedby="imageEngineStatus" data-change="setImageEngine" data-pass="value">
+                        <option value="auto">Automatic</option>
+                        <option value="sensenova">Best quality: SenseNova U1.6</option>
+                        <option value="moss">Faster, less RAM: MOSS-Image Edit</option>
+                    </select>
+                    <p class="setting-hint" id="imageEngineStatus" role="status" aria-live="polite"></p>
                     <div class="setting-label-row" style="margin-top: 14px;">
                         <label for="livingToggle">Living portrait</label>
                         <label class="toggle-switch">

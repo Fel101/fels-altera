@@ -416,10 +416,51 @@ async function refreshImagegenStatus() {
         } else {
             box.textContent = `ComfyUI is ready. Age check uses "${s.age_check_model || 'the chat model'}" (it must accept images).`;
         }
+        renderImageEngine(s.engine, s.comfy);
     } catch (err) {
         if (!companionOwner.active) return;
         box.textContent = err.message;
         box.classList.add('error');
+    }
+}
+
+// The built-in picture engine: SenseNova U1.6 or MOSS-Image Edit, with each one's measured time on this card.
+function engineSeconds(seconds) {
+    if (!seconds) return 'not measured on a card this size';
+    return seconds < 50 ? `about ${Math.round(seconds / 5) * 5} s a picture here` : 'about a minute a picture here';
+}
+
+function renderImageEngine(engine, comfy) {
+    const select = document.getElementById('imageEngine'), hint = document.getElementById('imageEngineStatus');
+    if (!select || !hint || !engine) return;
+    select.value = engine.setting || 'auto';
+    hint.classList.remove('error');
+    if (!comfy?.online || !engine.engine) { hint.textContent = ''; return; }
+    const list = engine.engines || {}, used = list[engine.engine] || {};
+    const lines = [];
+    if (engine.setting === 'auto') lines.push(engine.engine === 'moss'
+        ? `Automatic uses ${used.name} on this PC: SenseNova U1.6 needs more of its RAM.`
+        : `Automatic uses ${used.name} on this PC.`);
+    for (const key of ['sensenova', 'moss']) {
+        const item = list[key];
+        if (!item) continue;
+        lines.push(item.missing.length
+            ? `${item.name}: ComfyUI is missing ${item.missing.join(', ')}. NPC Forge's Set up ComfyUI downloads it.`
+            : `${item.name}: ${engineSeconds(item.seconds)}.`);
+    }
+    hint.textContent = lines.join(' ');
+    if (used.missing?.length) hint.classList.add('error');
+}
+
+async function setImageEngine(value) {
+    const hint = document.getElementById('imageEngineStatus');
+    try {
+        await cApi('/api/imagegen/engine', { method: 'POST', body: { engine: value } });
+        await refreshImagegenStatus();
+    } catch (err) {
+        if (!companionOwner.active || !hint) return;
+        hint.textContent = err.message;
+        hint.classList.add('error');
     }
 }
 
@@ -493,11 +534,22 @@ async function loadPhotoCard(card, id, hops) {
     renderPhotoNotice(card, rec.reason || 'The photo could not be made.', rec.status === 'blocked', rec);
 }
 
+function photoLoadingText(rec) {
+    if (rec.status !== 'running') return 'Getting ready to take a photo…';
+    // A slow engine on this card (SenseNova U1.6 beside a 12 GB card takes about a minute): say so, with the expected time.
+    if (rec.slow && rec.expected_seconds) {
+        const time = rec.expected_seconds < 50 ? `about ${Math.round(rec.expected_seconds / 5) * 5} seconds` : 'about a minute';
+        return `Taking a photo… ${rec.engine || 'The picture engine'} takes ${time} on this PC.`;
+    }
+    return 'Taking a photo…';
+}
+
 function renderPhotoLoading(card, rec) {
     if (!companionOwner.active) return;
-    if (card.querySelector('.photo-loading')) return;
+    const text = photoLoadingText(rec), shown = card.querySelector('.photo-loading-text');
+    if (shown) { if (shown.textContent !== text) shown.textContent = text; return; }
     card.replaceChildren(h('div', { class: 'photo-loading' }, h('span', { class: 'photo-spinner' }),
-        h('span', { text: rec.status === 'running' ? 'Taking a photo…' : 'Getting ready to take a photo…' })));
+        h('span', { class: 'photo-loading-text', text })));
 }
 
 function renderPhotoNotice(card, text, warn, rec) {

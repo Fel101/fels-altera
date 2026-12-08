@@ -71,8 +71,36 @@ def test_disabled_search_does_not_probe_even_after_enabled_verdict(monkeypatch):
     assert engine._tools_for_this_backend() is True and probes == [True]
 
 
+def test_search_is_off_unless_its_own_section_says_on():
+    from core.web_search import create_web_searcher
+    for config in (None, {}, {'llm': {'model': 'm'}}, {'enabled': True}, {'web_search': None}, {'web_search': {}},
+                   {'web_search': {'enabled': 'false'}}):
+        assert create_web_searcher(config).config.enabled is False, config     # the whole config is never read as the section
+    assert create_web_searcher({'web_search': {'enabled': True}}).config.enabled is True
+    assert SearchConfig().enabled is False and ChatEngine({}, {'name': 'S', 'traits': []})._tools_for_this_backend() is False
+
+
+def test_a_tool_probe_that_cannot_reach_the_model_asks_again_next_turn(monkeypatch):
+    import openai
+    engine = ChatEngine({'web_search': {'enabled': True}}, {'name': 'Synthetic', 'traits': []})
+    answers = [RuntimeError('LLM call failed after 3 attempts'), 'hello']
+    answers[0].__cause__ = openai.APIConnectionError(request=None)                 # LM Studio not started yet
+    probes = []
+
+    def chat(*args, **kwargs):
+        probes.append(1)
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(type(engine), 'llm_client', property(lambda _: SimpleNamespace(chat=chat)))
+    assert engine._tools_for_this_backend() is False and engine._supports_tools is None   # no tools this turn, no verdict
+    assert engine._tools_for_this_backend() is True and engine._supports_tools is True     # the next turn asked again
+    assert engine._tools_for_this_backend() is True and len(probes) == 2
+
+
 def test_weather_fallback_honors_duckduckgo_provider_setting(monkeypatch):
-    config = SearchConfig(providers={'openweathermap': {'enabled': True, 'api_key': ''},
+    config = SearchConfig(enabled=True, providers={'openweathermap': {'enabled': True, 'api_key': ''},
                                      'duckduckgo': {'enabled': False}})
     searcher = WebSearcher(config)
     calls = []
@@ -86,7 +114,7 @@ def test_weather_fallback_honors_duckduckgo_provider_setting(monkeypatch):
 
 def test_search_logs_do_not_include_query_or_provider_exception(monkeypatch, caplog):
     secret = 'synthetic-query-and-api-key-do-not-log'
-    searcher = WebSearcher(SearchConfig(providers={'duckduckgo': {'enabled': True}}))
+    searcher = WebSearcher(SearchConfig(enabled=True, providers={'duckduckgo': {'enabled': True}}))
     result = SearchResult('Synthetic title', 'https://example.invalid', 'Synthetic snippet', 'duckduckgo')
     monkeypatch.setattr(searcher, '_search_duckduckgo', lambda *args: [result])
     with caplog.at_level(logging.DEBUG, logger='core.web_search'):
@@ -101,7 +129,7 @@ def test_search_logs_do_not_include_query_or_provider_exception(monkeypatch, cap
 
 
 def test_unknown_or_invalid_provider_does_not_contact_network(monkeypatch):
-    searcher = WebSearcher(SearchConfig(providers={'unknown': {'enabled': True}, 'wikipedia': 'invalid'}))
+    searcher = WebSearcher(SearchConfig(enabled=True, providers={'unknown': {'enabled': True}, 'wikipedia': 'invalid'}))
     calls = []
     def unexpected(*args, **kwargs):
         calls.append((args, kwargs))

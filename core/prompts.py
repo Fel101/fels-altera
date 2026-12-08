@@ -448,22 +448,3 @@ class PromptBuilder:
         if not kids_on and level != "off" and adult.visible(level):
             parts.append(safety.ADDON_RULES)
         return "\n".join(parts)
-
-
-# ============================================================
-# Module-level singleton (for easy import from chat.py / altera.py)
-# ============================================================
-
-_builder_instance = None
-
-
-def get_prompt_builder(personality: dict, config: dict = None) -> PromptBuilder:
-    """Get or create the shared PromptBuilder instance."""
-    global _builder_instance
-    if _builder_instance is None:
-        _builder_instance = PromptBuilder(personality, config)
-    elif config is not None:
-        # Update config if provided
-        _builder_instance.config = config
-        _builder_instance._tools_section = ToolsSection(config)
-    return _builder_instance

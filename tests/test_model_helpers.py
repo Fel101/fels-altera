@@ -34,7 +34,7 @@ class FakeModel:
         def create(**request):
             self.requests.append(request)
             if self.fail:
-                raise ConnectionError("no model here")
+                raise self.fail if isinstance(self.fail, Exception) else ConnectionError("no model here")
             text = self.replies.pop(0) if self.replies else "{}"
             message = types.SimpleNamespace(content=text, reasoning_content=None, tool_calls=None)
             return types.SimpleNamespace(choices=[types.SimpleNamespace(message=message)])
@@ -66,6 +66,29 @@ def test_ask_raises_when_the_model_cannot_be_reached(model):
     with pytest.raises(RuntimeError):
         llm.ask("Be brief.", "Hello?")
     assert len(model.requests) == llm.MAX_RETRIES and model.models() == [CHAT_MODEL]
+
+
+def _status_error(cls, code):
+    import httpx
+    response = httpx.Response(code, request=httpx.Request("POST", "http://chat.example/v1/chat/completions"))
+    return cls(f"HTTP {code}", response=response, body=None)
+
+
+@pytest.mark.parametrize("error, tries", [
+    (lambda: _status_error(openai.NotFoundError, 404), 1),                 # a wrong model name: no point in asking again
+    (lambda: _status_error(openai.AuthenticationError, 401), 1),           # a wrong key
+    (lambda: _status_error(openai.BadRequestError, 400), 1),
+    (lambda: ValueError("an answer the client could not read"), 1),
+    (lambda: _status_error(openai.RateLimitError, 429), llm.MAX_RETRIES),  # busy, or failing for a moment: try again
+    (lambda: _status_error(openai.InternalServerError, 503), llm.MAX_RETRIES),
+    (lambda: openai.APITimeoutError(request=None), llm.MAX_RETRIES),
+    (lambda: ConnectionError("not up yet"), llm.MAX_RETRIES),
+])
+def test_only_a_failure_that_may_pass_is_tried_again(model, error, tries):
+    model.fail = error()
+    with pytest.raises(RuntimeError, match="LLM call failed"):
+        llm.ask("Be brief.", "Hello?")
+    assert len(model.requests) == tries
 
 
 # ---------------------------------------------------------------- unload_models() (freeing RAM/VRAM before a picture)

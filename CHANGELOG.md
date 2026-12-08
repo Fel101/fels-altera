@@ -2,6 +2,43 @@
 
 What changed in each version of Altera, for the people using it. The version is shown at the bottom of Settings.
 
+## 1.3.0 (2026-12-08)
+
+Pictures on 8 to 16 GB cards, and fixes from a code review.
+
+- **A second picture engine: MOSS-Image Edit.** On a card smaller than 24 GB, ComfyUI keeps what doesn't fit on the card
+  in the PC's RAM, and SenseNova U1.6 needs about 6 GB of it beside a 12 or 16 GB card. Altera now chooses the engine:
+  SenseNova wherever the PC has the RAM for it, as before, and MOSS-Image Edit where it doesn't and MOSS needs less.
+  Nobody has to download anything for this: with only SenseNova's files, Altera uses SenseNova. **Picture engine** in
+  Settings, under People & photos, can choose either one for good, and shows each one's time on your card.
+  [Pictures](docs/AVATARS.md#the-built-in-engines-sensenova-u16-and-moss-image-edit)
+- **A slow picture says so.** While a picture that takes longer than usual on your card is drawn (about a minute on 8 to
+  16 GB cards), the chat says which engine is drawing it and about how long it takes. "Taking a photo…" now also
+  replaces "Getting ready to take a photo…" once the picture starts.
+- **The memory guard fits the PC.** A big workflow such as Qwen-Image-Edit stopped whenever less than 8 GB of RAM was
+  free, which on a 32 GB PC stopped pictures that were fine. It now stops at 8 GB or 12% of the PC's RAM, whichever is
+  smaller, and never below 3 GB, as NPC Forge does.
+- **A starter's own voice is offered.** Adding a starter character on Home went straight to the chat, so the voice NPC
+  Forge made for it was never offered, and the chat's hint pointed only at Settings. Home now offers the card's voice
+  for review first, as it does for an imported card, and the hint mentions their settings on Home too.
+- **Web search stays off until you turn it on.** A `config.yaml` without a `web_search` section turned search on. It is
+  now off unless that section says `enabled: true`, as the README says.
+- **Web search isn't lost when the chat model starts late.** If the model server wasn't running yet at the first
+  message, Altera decided the model couldn't use tools and left web search out until a restart. It now asks again at the
+  next message.
+- **A wrong model name or key fails at once.** Altera tried every failed chat request three times, with waits, even when
+  the server had refused it. It now tries again only after a connection failure, a timeout, a busy server (429) or a
+  server error (5xx).
+- **A cloned voice whose speaker agreed can speak at the optional levels.** While an optional content level is on, a Voice
+  Lab voice cloned from a person's recording still stays silent, unless the speaker ticked both of Voice Slate 1.1.0's
+  optional boxes when the clip was kept: yes to adult use, and 18 or older. Voice Lab 1.1.0 carries them with the voice.
+  They are the speaker's statements, not a check. Voices designed from words and the models' own voices speak as before.
+- **Setup shows its warnings in the right letters.** Setup read its warnings file in the PC's own code page instead of
+  UTF-8. The warnings are plain ASCII today, so nobody saw a wrong letter yet.
+
+For contributors: two unused helpers went, `config.get_llm_client` (with `LLM_BASE_URL` and `LLM_API_KEY`) and
+`prompts.get_prompt_builder`.
+
 ## 1.2.3 (2026-12-05)
 
 Fixes from a second test on an NVIDIA laptop (RTX 5070, 8 GB).
@@ -49,7 +86,7 @@ A new built-in picture engine whose licence covers what you make with it, and a 
   SenseNova U1.6 is Apache-2.0. It draws the picture, looks at it and corrects it, up to five times. With a starter
   character it kept the face, hair and age from the portrait in a cafe, on a beach and in a park. A picture took about
   20 s on a 32 GB GPU (30 s for the first) and used about 18 GB of video memory.
-  [The built-in engine](docs/AVATARS.md#the-built-in-engine-sensenova-u16)
+  [The built-in engine](docs/AVATARS.md#the-built-in-engines-sensenova-u16-and-moss-image-edit)
 - **It needs two new files in ComfyUI.** If you make pictures in chat, add the SenseNova U1.6 checkpoint and its 8-step
   LoRA. NPC Forge 1.2's **Set up ComfyUI** offers them as **Pictures and edits with SenseNova U1.6**, and Settings names
   any that ComfyUI does not have. Your `config.yaml` needs no change. The Mage-Flow files can be deleted: Altera no

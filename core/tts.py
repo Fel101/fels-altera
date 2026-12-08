@@ -448,8 +448,9 @@ def cloud_allowed(allow_cloud=None):
 
 
 def person_voices_allowed():
-    """May a reply be spoken with a voice cloned from a person's recording? Not while an optional content level is on,
-    the same rule as Microsoft's cloud voice above: those levels must never involve a real person. Any doubt means no."""
+    """May a reply be spoken with any voice cloned from a person's recording? Not while an optional content level is on,
+    the same rule as Microsoft's cloud voice above: those levels never involve a real person who has not agreed to it.
+    Then only a voice whose speaker made both statements in Voice Slate speaks (voicelab.refusal). Any doubt means no."""
     try:
         from core import adult
         return adult.effective_level() == "off"

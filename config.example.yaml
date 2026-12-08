@@ -32,6 +32,8 @@ companion:
   forge: {}  # Uses the local NPC Forge service unless url is set here.
 imagegen:
   enabled: false
+  # The built-in picture engine: auto (SenseNova U1.6 wherever the PC has the RAM for it), sensenova or moss.
+  engine: auto
   workflows: {}
 tools:
   enabled: false

@@ -141,8 +141,10 @@ Altera is released under the MIT License: see [LICENSE](../LICENSE). This reposi
 - all-MiniLM-L6-v2, used for memory search: Apache-2.0.
 - Silero VAD, which ships inside the faster-whisper package: MIT.
 
-**The built-in picture engine.** SenseNova U1.6 runs in your ComfyUI, from files you put there yourself
-([which files](AVATARS.md#the-built-in-engine-sensenova-u16)): the U1.6 checkpoint and its 8-step LoRA, both Apache-2.0.
+**The built-in picture engines.** SenseNova U1.6 and MOSS-Image Edit run in your ComfyUI, from files you put there
+yourself ([which files](AVATARS.md#the-built-in-engines-sensenova-u16-and-moss-image-edit)): the U1.6 checkpoint and its
+8-step LoRA, and MOSS-Image's SFT checkpoint, its edit LoRA, the Qwen3.5-9B text encoder and the FLUX.2 small VAE, all
+Apache-2.0 ([MOSS-Image's licence](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/blob/main/LICENSE)).
 The prompt enhancer some SenseNova templates offer is a separate model under a different licence, and Altera does not use
 it. Altera 1.1 and earlier used Mage-Flow-Edit, which Microsoft released for research only.
 

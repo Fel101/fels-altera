@@ -982,7 +982,7 @@ def test_the_tool_probe_says_what_it_actually_checks(monkeypatch):
     """It returned True for any backend that did not raise, while claiming to detect model support."""
     import core.chat as chat_module
 
-    engine = chat_module.ChatEngine({}, {"name": "Altera", "traits": []})
+    engine = chat_module.ChatEngine({"web_search": {"enabled": True}}, {"name": "Altera", "traits": []})
 
     engine._supports_tools = None
     monkeypatch.setattr(type(engine), "llm_client",

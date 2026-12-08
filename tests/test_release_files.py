@@ -124,3 +124,10 @@ def test_the_release_workflow_tests_builds_drafts_checks_then_publishes():
                    'scripts/check_release_files.py', '--draft=false'):
         assert needed in text, needed
     assert UPDATE_REPOSITORY == 'Fel101/fels-altera'
+
+
+def test_setup_shows_its_warnings_as_the_utf_8_they_are_written_in():
+    """scripts/windows_install.py writes setup-warnings.txt as UTF-8; Setup read it as the PC's ANSI code page, which turns
+    any letter outside ASCII into two wrong ones (found 2026-11-27; the warnings are ASCII today)."""
+    script = (ROOT / 'installer' / 'Altera.iss').read_text(encoding='utf-8')
+    assert 'UTF8Decode(Warnings)' in script and 'String(Warnings)' not in script

@@ -7,8 +7,13 @@ full-body view), so a picture keeps the avatar's face.
 
 A backend turns (reference images, prompt, negative prompt, seed, size) into PNG bytes:
 
-  SenseNovaBackend  the built-in SenseNova U1.6 edit graph (Apache-2.0). Altera 1.1 and earlier used Mage-Flow-Edit;
+  BuiltInBackend    the built-in engine: SenseNova U1.6 or MOSS-Image Edit, as imagegen.engine in config.yaml says. "auto"
+                    (the default) picks SenseNova wherever the PC has the RAM for it beside its graphics card (see
+                    choose_engine), so nobody downloads anything new for it.
+  SenseNovaBackend  the SenseNova U1.6 edit graph (Apache-2.0). Altera 1.1 and earlier used Mage-Flow-Edit;
                     it went because Microsoft released Mage-Flow for research only.
+  MossEditBackend   the MOSS-Image Edit graph (Apache-2.0), ported from NPC Forge 1.4 (npcgen/comfy.py edit_graph): faster,
+                    and a little lighter on the PC's RAM, beside a 12 to 24 GB card.
   WorkflowBackend   any ComfyUI workflow saved in API format, with {{prompt}} {{negative}} {{seed}} {{width}} {{height}}
                     {{steps}} {{reference}} {{reference_2}} placeholders. Point a level at one in config.yaml
                     (imagegen.workflows) to use a different checkpoint for that level. A workflow for a BIG model (Qwen-Image-Edit
@@ -30,7 +35,7 @@ from pathlib import Path
 
 LOGGER = logging.getLogger(__name__)
 
-# The ComfyUI files of the built-in engine, both from https://huggingface.co/Comfy-Org/SenseNova-U1 (the same ones NPC Forge's
+# The ComfyUI files of SenseNova U1.6, both from https://huggingface.co/Comfy-Org/SenseNova-U1 (the same ones NPC Forge's
 # Set up ComfyUI pins): one checkpoint holds the model, its text encoder and its VAE, and the LoRA draws a pass in 8 steps.
 DEFAULT_MODELS = {
     "checkpoint": "sensenova_u1.6_8b_mot_int8_convrot.safetensors",
@@ -43,6 +48,46 @@ SENSENOVA_PASSES = 5
 SENSENOVA_STEPS = 8
 SENSENOVA_CFG = 1.0
 SENSENOVA_MAX_REFERENCES = 4    # Altera sends one or two (a portrait, a body view or a photo); the node takes more
+
+# MOSS-Image Edit: one 5B checkpoint with its edit LoRA, a Qwen3.5-9B text encoder and the FLUX.2 small VAE, from
+# https://huggingface.co/Comfy-Org/MOSS-Image (the files NPC Forge's Set up ComfyUI ticks for 8 to 24 GB cards). The graph and
+# its settings are the ComfyUI template "MOSS-Image: Image Edit", as NPC Forge transcribes it.
+MOSS_MODELS = {
+    "moss_unet": "moss_image_sft_int8_convrot.safetensors",
+    "moss_clip": "qwen3.5_9b_w4a8_gptq.safetensors",
+    "moss_vae": "flux2-vae_small.safetensors",
+    "moss_lora": "moss_image_edit_lora_rank_64_bf16.safetensors",
+}
+DEFAULT_MODELS = {**DEFAULT_MODELS, **MOSS_MODELS}     # Comfy.models names both engines' files
+MOSS_STEPS = 30
+MOSS_CFG = 4.0                  # a real guidance scale: unlike SenseNova's, MOSS's negative prompt is used
+MOSS_EDIT_FORMAT = "Moss-Image-Edit"   # the layout the edit LoRA was trained with; any other value drifts the face
+MOSS_SLG_LAYERS = "22"                 # skip-layer guidance on the negative branch, the layer the template ships
+MOSS_MAX_REFERENCES = 4
+
+# ---- the built-in engines and the card they run on -------------------------------------------------------------------
+ENGINES = ("sensenova", "moss")
+ENGINE_NAMES = {"sensenova": "SenseNova U1.6", "moss": "MOSS-Image Edit"}
+ENGINE_SETTINGS = ("auto",) + ENGINES
+ENGINE_FILES = {
+    "sensenova": (("checkpoints", "checkpoint"), ("loras", "lora")),
+    "moss": (("diffusion_models", "moss_unet"), ("text_encoders", "moss_clip"), ("vae", "moss_vae"), ("loras", "moss_lora")),
+}
+# Measured 2026-12-07 with NPC Forge's measuring scripts and the same two edit graphs (Forge's expressions), on the dev PC's
+# 32 GB Radeon held to each card size, and MOSS at 8 GB on an RTX 5070 Laptop: card size in GB -> (MB of the PC's RAM that
+# ComfyUI used beside the card, seconds a picture took after the first). SenseNova was not measured at 24 GB: it fits that
+# card whole (it used 20.4 GB of the 32 GB one), so it takes its full-card figures there.
+MEASURED = {
+    "sensenova": {8: (15048, 49), 12: (6283, 59), 16: (6347, 56), 24: (6289, 23), 32: (6289, 23)},
+    "moss": {8: (17974, 70), 12: (5802, 51), 16: (5915, 40), 24: (5785, 33), 32: (5762, 33)},
+}
+CARD_SIZES = (32, 24, 16, 12, 8)   # largest first
+CARD_SLACK_MB = 1536            # a card sold as N GB reports a little less (a 16 GB card: about 16,300 MB)
+WHOLE_CARD_GB = 24              # SenseNova fits a card this size or larger whole: there it is always the choice
+RAM_SHARE = 1 / 3               # "auto" picks an engine whose RAM beside the card is at most this share of the PC's RAM,
+                                # leaving the rest for Windows, the chat model and the voice (NPC Forge's rule)
+SLOW_SECONDS = 40               # a picture expected to take longer than this is called slow in the chat; a built-in picture
+                                # may take Comfy.run's 900 s (a first picture reads its model from disk), far over any measured
 
 # quality -> (width, height, steps)
 QUALITY = {"draft": (512, 704, 20), "standard": (768, 1024, 30), "high": (1024, 1344, 30)}
@@ -229,7 +274,9 @@ def _format_exec_error(status):
 # the careful way: Altera asks ComfyUI to free models before and after each picture, requires sufficient free RAM, and watches
 # time, VRAM and RAM. On trouble it attempts interruption and freeing, but a disconnected server may not receive those requests.
 # Other workflows are only watched (never flushed on successful completion: small models reload slowly).
-ABORT_FREE_RAM_MB = 8000       # cancel if the free RAM falls below this while a picture runs
+ABORT_FREE_RAM_MB = 8000       # cancel if the free RAM falls below this while a picture runs ...
+ABORT_RAM_SHARE = 0.12         # ... or below this share of the PC's RAM, when that is less (ram_guard) ...
+ABORT_FLOOR_MB = 3072          # ... but never below this
 MAX_SECONDS = 420              # the stall limit (a Qwen Lightning picture takes about 35 s)
 VRAM_FULL = 0.985              # VRAM full for VRAM_FULL_SECONDS in a row = spilling into system memory = a crawl
 VRAM_FULL_SECONDS = 30
@@ -280,9 +327,27 @@ def _stats(comfy):
         if (any(type(value) not in (int, float) or not math.isfinite(value) for value in (total, free, ram))
                 or total < 0 or free < 0 or free > total or ram < 0):
             raise ValueError()
-        return (total - free) // 2 ** 20, total // 2 ** 20, ram // 2 ** 20
+        return (total - free) // 2 ** 20, total // 2 ** 20, ram // 2 ** 20, _ram_total_mb(d)
     except (KeyError, IndexError, TypeError, ValueError, OverflowError):
         raise ComfyTransportError('ComfyUI returned invalid system statistics.') from None
+
+
+def _ram_total_mb(stats):
+    """The PC's RAM in MB from ComfyUI's /system_stats, or None when it is not given."""
+    value = (stats.get("system") or {}).get("ram_total") if isinstance(stats, dict) else None
+    if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+        return None
+    return int(value) // 2 ** 20
+
+
+def ram_guard(total_mb):
+    """MB of free RAM below which a running picture is stopped, on a PC with `total_mb` of RAM: 8 GB or 12% of the RAM,
+    whichever is smaller, never below 3 GB, as in NPC Forge 1.4 (a fixed 8 GB stopped Z-Image Turbo every time on a 32 GB
+    laptop, 2026-12-06; the owner's choice, 2026-12-07): 3.8 GB on a 32 GB PC, 7.4 GB on a 62 GB one. "Free" is what Windows
+    calls available, which counts its cache. Unknown RAM keeps the fixed 8 GB."""
+    if not total_mb:
+        return ABORT_FREE_RAM_MB
+    return max(ABORT_FLOOR_MB, min(ABORT_FREE_RAM_MB, int(total_mb * ABORT_RAM_SHARE)))
 
 
 def wait_idle(comfy, seconds=60, sleep=None, clock=None):
@@ -333,7 +398,7 @@ def run_guarded(comfy, graph, min_free_ram_gb=0, sleep=None, clock=None):
             sleep(2)
             elapsed = clock() - start
             try:
-                vram, vram_total, free = _stats(comfy)
+                vram, vram_total, free, ram_total = _stats(comfy)
                 misses = 0
             except ComfyTransportError:
                 raise
@@ -343,7 +408,7 @@ def run_guarded(comfy, graph, min_free_ram_gb=0, sleep=None, clock=None):
                     raise ImageGenError("ComfyUI stopped answering while making the picture.") from None
                 continue
             full_since = (full_since if full_since is not None else clock()) if vram > vram_total * VRAM_FULL else None
-            if free < ABORT_FREE_RAM_MB:
+            if free < ram_guard(ram_total):
                 raise ImageGenError(f"The PC ran short of memory ({free // 1024} GB of RAM free) after {elapsed:.0f} s. Altera stopped waiting "
                                     "and attempted to ask ComfyUI to stop; check ComfyUI before retrying.")
             if full_since is not None and clock() - full_since > VRAM_FULL_SECONDS:
@@ -428,6 +493,118 @@ def edit_graph(models, images, prompt, seed, size=(768, 1024), negative="", step
     return g
 
 
+def moss_edit_graph(models, images, prompt, seed, size=(768, 1024), negative="", steps=MOSS_STEPS, megapixels=1.0):
+    """MOSS-Image Edit: an instruction edit of one or more reference images, mirroring the ComfyUI template "MOSS-Image: Image
+    Edit" as NPC Forge 1.4 transcribes it (npcgen/comfy.py edit_graph): the checkpoint with its edit LoRA and skip-layer
+    guidance, the references encoded into both prompts, 30 steps at guidance 4. As with SenseNova, each reference keeps its own
+    shape at about `megapixels` and only the picture is drawn at `size`. Unlike SenseNova's, these reference inputs count from
+    0 (`images.image_0`), the template's own numbering."""
+    refs = [images] if isinstance(images, str) else list(images)
+    if not 1 <= len(refs) <= MOSS_MAX_REFERENCES:
+        raise ImageGenError(f"A picture takes 1 to {MOSS_MAX_REFERENCES} reference pictures, not {len(refs)}.")
+    width, height = int(size[0]), int(size[1])
+    g = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": models["moss_unet"], "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": models["moss_clip"], "type": "moss_image", "device": "default"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": models["moss_vae"]}},
+        "4": {"class_type": "LoraLoaderModelOnly", "inputs": {
+            "model": ["1", 0], "lora_name": models["moss_lora"], "strength_model": 1.0}},
+    }
+    references = {}
+    for j, name in enumerate(refs):
+        load_id, scale_id = str(20 + 2 * j), str(21 + 2 * j)
+        g[load_id] = {"class_type": "LoadImage", "inputs": {"image": name}}
+        g[scale_id] = {"class_type": "ImageScaleToTotalPixels", "inputs": {
+            "image": [load_id, 0], "upscale_method": "lanczos", "megapixels": float(megapixels), "resolution_steps": 16}}
+        references[f"images.image_{j}"] = [scale_id, 0]
+    g["11"] = {"class_type": "EmptyFlux2LatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}}
+    for node, text in (("12", prompt), ("13", negative)):
+        g[node] = {"class_type": "TextEncodeMOSSImageEdit", "inputs": {
+            "clip": ["2", 0], "vae": ["3", 0], "prompt": text, "edit_format": MOSS_EDIT_FORMAT, "image_strength": 1.0,
+            **references}}
+    g["14"] = {"class_type": "SkipLayerGuidanceDiTSimple", "inputs": {
+        "model": ["4", 0], "double_layers": "", "single_layers": MOSS_SLG_LAYERS, "start_percent": 0.0, "end_percent": 1.0}}
+    g["15"] = {"class_type": "KSampler", "inputs": {
+        "model": ["14", 0], "positive": ["12", 0], "negative": ["13", 0], "latent_image": ["11", 0],
+        "seed": int(seed), "steps": int(steps), "cfg": MOSS_CFG, "sampler_name": "euler", "scheduler": "normal", "denoise": 1}}
+    g["16"] = {"class_type": "VAEDecode", "inputs": {"samples": ["15", 0], "vae": ["3", 0]}}
+    g["17"] = {"class_type": "PreviewImage", "inputs": {"images": ["16", 0]}}
+    return g
+
+
+# ---- which built-in engine ------------------------------------------------------------------------------------------
+
+def card_size(card_mb):
+    """The measured card size (GB) a card with `card_mb` of graphics memory counts as, or None when it is unknown or smaller
+    than any measured one."""
+    if not card_mb:
+        return None
+    return next((gb for gb in CARD_SIZES if card_mb >= gb * 1024 - CARD_SLACK_MB), None)
+
+
+def choose_engine(card_mb, ram_mb, have=ENGINES):
+    """The engine "auto" uses (the owner's choice, 2026-12-07: SenseNova wherever the PC has the RAM for it).
+
+    `have` is the engines whose files ComfyUI has. SenseNova, unless only MOSS's files are there, or the card is smaller than
+    24 GB and the PC's RAM is short of what SenseNova was measured to need beside it (a third of the RAM, RAM_SHARE) while
+    MOSS needs less: then MOSS. Beside an 8 GB card MOSS needs more RAM than SenseNova, so SenseNova stays. An unknown or
+    unmeasured card, or unknown RAM, keeps SenseNova."""
+    have = [engine for engine in ENGINES if engine in have]
+    if len(have) == 1:
+        return have[0]
+    size = card_size(card_mb)
+    if size is None or size >= WHOLE_CARD_GB or not ram_mb:
+        return "sensenova"
+    room = ram_mb * RAM_SHARE
+    needs = {engine: MEASURED[engine][size][0] for engine in ENGINES}
+    if needs["sensenova"] <= room or needs["moss"] >= needs["sensenova"]:
+        return "sensenova"
+    return "moss"
+
+
+def expected_seconds(engine, card_mb):
+    """About how long a picture takes with `engine` on this card, as measured, or None when this card size was not."""
+    size = card_size(card_mb)
+    return MEASURED[engine][size][1] if size else None
+
+
+def engine_report(comfy, setting="auto"):
+    """What Settings shows and what a built-in picture uses, without raising: whether ComfyUI answers, the card and RAM it
+    reports, each engine's missing files and measured time here, and the engine in use."""
+    setting = setting if setting in ENGINE_SETTINGS else "auto"
+    try:
+        stats = comfy.get_json("/system_stats", timeout=5)
+    except ImageGenError as e:
+        return {"online": False, "error": str(e), "missing": [], "setting": setting, "engine": None, "engines": {}}
+    try:
+        devices = stats.get("devices") or []
+        card_mb = int(devices[0]["vram_total"]) // 2 ** 20 if devices else None
+    except (KeyError, IndexError, TypeError, ValueError, OverflowError, AttributeError):
+        card_mb = None
+    ram_mb = _ram_total_mb(stats)
+    engines, listed = {}, {}
+    for engine in ENGINES:
+        missing = []
+        for folder, key in ENGINE_FILES[engine]:
+            if folder not in listed:
+                try:
+                    listed[folder] = comfy.get_json(f"/models/{folder}", timeout=10)
+                except ComfyTransportError as e:
+                    return {"online": False, "error": str(e), "missing": [], "setting": setting, "engine": None, "engines": {}}
+                except ImageGenError:
+                    listed[folder] = []
+            if comfy.models[key] not in listed[folder]:
+                missing.append(f"{folder}/{comfy.models[key]}")
+        size = card_size(card_mb)
+        engines[engine] = {"name": ENGINE_NAMES[engine], "missing": missing,
+                           "seconds": MEASURED[engine][size][1] if size else None,
+                           "ram_mb": MEASURED[engine][size][0] if size else None}
+    have = [engine for engine in ENGINES if not engines[engine]["missing"]] or ENGINES
+    engine = setting if setting != "auto" else choose_engine(card_mb, ram_mb, have)
+    return {"online": True, "missing": engines[engine]["missing"], "setting": setting, "engine": engine,
+            "card_mb": card_mb, "card_gb": card_size(card_mb), "ram_mb": ram_mb, "engines": engines}
+
+
 _PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 
 
@@ -474,7 +651,7 @@ def _upload_references(comfy, refs):
 
 
 class SenseNovaBackend:
-    """The built-in engine. The level's `steps` and config.yaml's `cfg` are not used: a pass is the 8-step LoRA's 8 steps at
+    """SenseNova U1.6. The level's `steps` and config.yaml's `cfg` are not used: a pass is the 8-step LoRA's 8 steps at
     guidance 1, and the self-correction loop decides how many passes a picture takes."""
     name = "sensenova-u1.6-edit"
 
@@ -484,6 +661,57 @@ class SenseNovaBackend:
     def render(self, refs, prompt, negative, seed, size, steps):
         names = _upload_references(self.comfy, refs)
         return self.comfy.run(edit_graph(self.comfy.models, names, prompt, seed, size=size, negative=negative))
+
+
+class MossEditBackend:
+    """MOSS-Image Edit. The level's `steps` are not used: a picture is the template's 30 steps at guidance 4."""
+    name = "moss-image-edit"
+
+    def __init__(self, comfy):
+        self.comfy = comfy
+
+    def render(self, refs, prompt, negative, seed, size, steps):
+        names = _upload_references(self.comfy, refs)
+        return self.comfy.run(moss_edit_graph(self.comfy.models, names, prompt, seed, size=size, negative=negative))
+
+
+class BuiltInBackend:
+    """The built-in engine for every level without a workflow: SenseNova U1.6 or MOSS-Image Edit, as `setting` says ("auto",
+    "sensenova" or "moss"). "auto" asks ComfyUI which card and files it has when a picture starts (engine_report), so a
+    change of card or a new download counts at once. `last_engine` names the engine that drew the last picture, for its
+    label; `plan()` says which engine the next one uses and about how long it takes."""
+
+    def __init__(self, comfy, setting="auto"):
+        self.comfy = comfy
+        self.setting = setting if setting in ENGINE_SETTINGS else "auto"
+        self.engines = {"sensenova": SenseNovaBackend(comfy), "moss": MossEditBackend(comfy)}
+        self.last_engine = None
+
+    @property
+    def name(self):
+        return self.engines[self.last_engine or (self.setting if self.setting != "auto" else "sensenova")].name
+
+    def plan(self):
+        """{engine, seconds, slow} for the next picture; seconds is None where this card size was not measured."""
+        report = engine_report(self.comfy, self.setting)
+        engine = report["engine"] or (self.setting if self.setting != "auto" else "sensenova")
+        seconds = report.get("engines", {}).get(engine, {}).get("seconds")
+        return {"engine": engine, "seconds": seconds, "slow": bool(seconds and seconds > SLOW_SECONDS)}
+
+    def render(self, refs, prompt, negative, seed, size, steps, engine=None):
+        """`engine` is the one plan() chose when the caller asked it first (to tell the chat how long it takes)."""
+        if engine not in ENGINES:
+            engine = self.setting if self.setting in ENGINES else self.plan()["engine"]
+        self.last_engine = None
+        backend = self.engines[engine]
+        if engine == "moss":
+            report = engine_report(self.comfy, "moss")
+            if report["online"] and report["missing"]:
+                raise ImageGenError("MOSS-Image Edit needs files ComfyUI does not have: " + ", ".join(report["missing"])
+                                    + ". NPC Forge's Set up ComfyUI downloads them, or choose SenseNova U1.6 in Settings.")
+        png = backend.render(refs, prompt, negative, seed, size, steps)
+        self.last_engine = engine
+        return png
 
 
 class WorkflowBackend:
@@ -518,8 +746,8 @@ class WorkflowBackend:
 
 class FallbackBackend:
     """Tries a big-model workflow first. When it cannot run (a file is missing, the PC is short of memory, the picture stalled)
-    the built-in SenseNova makes the picture instead and the reason is logged and kept in `last_note`, so a chat is never
-    left without a picture. It does not help when ComfyUI cannot be reached at all (SenseNova would fail too).
+    the built-in engine makes the picture instead and the reason is logged and kept in `last_note`, so a chat is never
+    left without a picture. It does not help when ComfyUI cannot be reached at all (the built-in engine would fail too).
     imagegen.workflow_fallback: false makes a failing workflow fail instead."""
 
     def __init__(self, primary, fallback):
@@ -539,12 +767,13 @@ class FallbackBackend:
 
 
 def backend_factory(config, project_root, comfy=None):
-    """level -> backend, from config.yaml's imagegen section. Blank workflow = the built-in SenseNova U1.6 edit graph."""
+    """level -> backend, from config.yaml's imagegen section. Blank workflow = the built-in engine (imagegen.engine: auto,
+    sensenova or moss). `for_level.built_in` is that engine, which Settings changes in place."""
     cfg = (config or {}).get("imagegen") or {}
     comfy = comfy or Comfy(cfg.get("comfy_url", "http://127.0.0.1:8188"))
     workflows = cfg.get("workflows") or {}
     fallback = cfg.get("workflow_fallback", True) is not False
-    built_in = SenseNovaBackend(comfy)
+    built_in = BuiltInBackend(comfy, cfg.get("engine") or "auto")
     cache = {}
 
     def for_level(level):
@@ -562,4 +791,5 @@ def backend_factory(config, project_root, comfy=None):
         return cache[(path, min_ram)]
 
     for_level.comfy = comfy
+    for_level.built_in = built_in
     return for_level

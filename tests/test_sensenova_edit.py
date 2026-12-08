@@ -82,13 +82,21 @@ class FakeComfy:
         self.graphs.append(graph)
         return PNG
 
+    def get_json(self, path, timeout=30):              # a 32 GB card with both engines' files: "auto" picks SenseNova
+        if path == "/system_stats":
+            return {"devices": [{"vram_total": 32 << 30, "vram_free": 30 << 30}], "system": {"ram_free": 40 << 30, "ram_total": 64 << 30}}
+        folder = path.rsplit("/", 1)[1]
+        return [name for (f, key) in imagegen.ENGINE_FILES["sensenova"] + imagegen.ENGINE_FILES["moss"] if f == folder
+                for name in [self.models[key]]]
+
 
 def test_the_built_in_backend_uploads_the_references_and_keeps_the_loras_steps_and_guidance():
     comfy = FakeComfy()
     # a config.yaml from Altera 1.1 set cfg for Mage-Flow-Edit; SenseNova's 8-step LoRA is drawn at guidance 1 regardless
     backend = imagegen.backend_factory({"imagegen": {"cfg": 4.0}}, ".", comfy=comfy)("off")
-    assert isinstance(backend, imagegen.SenseNovaBackend) and backend.name == "sensenova-u1.6-edit"
+    assert isinstance(backend, imagegen.BuiltInBackend) and backend.setting == "auto"
     assert backend.render([PNG + b"face", PNG + b"body"], "a scene", "blurry", 11, (768, 1024), 30) == PNG
+    assert backend.last_engine == "sensenova" and backend.name == "sensenova-u1.6-edit"
     assert [png for _, png in comfy.uploads] == [PNG + b"face", PNG + b"body"]
     found = nodes(comfy.graphs[0])
     assert [load["image"] for load in found["LoadImage"]] == [f"{name} [temp]" for name, _ in comfy.uploads]

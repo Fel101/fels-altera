@@ -43,9 +43,6 @@ _cache = {}          # path -> {"mtime": int, "size": int, "data": dict}
 RACY_WINDOW_NS = 2_000_000_000
 
 
-# Default LLM settings (mirrors altera.py defaults; overridden by config.yaml at startup)
-LLM_BASE_URL = "http://localhost:1234/v1"
-LLM_API_KEY = "lm-studio"
 # There is deliberately no MODEL here. LM Studio loads whatever model a request names (and unloads the one that was loaded), so
 # the model a request names must be the one that is answering chat: use core.llm.get_client(), or core.llm.ask() for a one-off
 # question, and never a name of your own.
@@ -242,13 +239,3 @@ def get_secret_key() -> str:
         except OSError as error:
             raise RuntimeError('Altera cannot save its session key. Choose a writable ALTERA_HOME or set ALTERA_SECRET_KEY.') from error
         return key
-
-
-# LLM client factory - creates a fresh OpenAI-compatible client on demand
-def get_llm_client():
-    """Return an OpenAI-compatible client configured for LM Studio."""
-    from openai import OpenAI
-    return OpenAI(
-        base_url=LLM_BASE_URL,
-        api_key=LLM_API_KEY,
-    )

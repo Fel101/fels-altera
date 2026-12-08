@@ -19,8 +19,12 @@ _LICENCES = {'yes': 'Commercial use OK', 'conditions': 'With conditions', 'uncle
 # What Voice Lab says a voice is made from (GET /api/voices `made_from`): a recording (a person's voice, or one it cannot
 # trace to a design), words (designed), or a model's own voice. Voice Lab 1.0.0 and older do not say.
 MADE_FROM = ('recording', 'words', 'model')
-PERSON_VOICE = ("While an optional content level is on, Altera does not speak with a voice cloned from a person's "
-                "recording. Choose a voice designed from words, or one of a model's own voices.")
+# The speaker's two statements, from Voice Lab 1.1.0: the Voice Slate clip a voice made from a recording was first made
+# from said the speaker agrees to adult (18+) use of the voice and is 18 or older. The Lab reports them only as true.
+STATEMENTS = ('adult_use_confirmed', 'speaker_adult_confirmed')
+PERSON_VOICE = ("While an optional content level is on, Altera speaks with a voice cloned from a person's recording only "
+                "when the speaker said yes to adult use and confirmed they are 18 or older when it was recorded in Voice "
+                "Slate. Choose such a voice, a voice designed from words, or one of a model's own voices.")
 UNTRACED_VOICE = ("This Voice Lab does not say whether the voice was cloned from a person's recording, so Altera does not "
                   "speak with it while an optional content level is on. Update Voice Lab, or choose one of a model's own "
                   "voices.")
@@ -113,17 +117,21 @@ def catalogue(given=''):
                                  'voice_id': row.get('voice_id'), 'identity_id': row.get('identity_id'),
                                  'model': row.get('model'), 'licence': {'label': label, 'reason': reason[:400] if isinstance(reason, str) else ''},
                                  # A preset is a model's own voice by definition; a Cast voice is only what the Lab says.
-                                 'made_from': 'model' if kind == 'preset' else made if made in MADE_FROM else None})
+                                 'made_from': 'model' if kind == 'preset' else made if made in MADE_FROM else None,
+                                 'stated': kind == 'cast' and all(row.get(key) is True for key in STATEMENTS)})
     return Catalogue(url, library, sorted(voices.values(), key=lambda voice: voice['kind'] != 'cast'), notice, hidden)
 
 
 def refusal(voice):
-    """Why this voice may not speak while voices cloned from a person's recording are kept out, or None: a voice made
-    from a recording, or a Cast voice whose origin the Lab does not report. Any doubt means no."""
+    """Why this voice may not speak while an optional content level is on, or None. Refused: a voice made from a
+    recording whose speaker did not make both statements (STATEMENTS), and a Cast voice whose origin the Lab does not
+    report. Any doubt means no."""
     made = voice.get('made_from')
     if made in ('words', 'model'):
         return None
-    return PERSON_VOICE if made == 'recording' else UNTRACED_VOICE
+    if made == 'recording':
+        return None if voice.get('stated') is True else PERSON_VOICE
+    return UNTRACED_VOICE
 
 
 def default_voice(voices):

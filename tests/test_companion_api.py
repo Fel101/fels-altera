@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 import core.datastore as datastore_module
-from core import adult, companion, picture_label
+from core import adult, companion, imagegen, picture_label
 from core.avatars import AvatarStore
 from core.chat import ChatEngine, REFUSAL
 from core.datastore import DataStore, init_db
@@ -21,6 +21,19 @@ from test_companion_images import FakeBackend, FakeChecker, PNG, make_forge, mak
 
 
 # ---------------------------------------------------------------- fixtures
+
+class StatusComfy:
+    """What the status route asks ComfyUI: a 32 GB card on a 64 GB PC, with SenseNova's files and none of MOSS's."""
+    models = imagegen.DEFAULT_MODELS
+
+    def health(self):
+        return {"online": True, "missing": []}
+
+    def get_json(self, path, timeout=30):
+        if path == "/system_stats":
+            return {"devices": [{"vram_total": 32 << 30, "vram_free": 30 << 30}], "system": {"ram_free": 40 << 30, "ram_total": 64 << 30}}
+        return [self.models[key] for folder, key in imagegen.ENGINE_FILES["sensenova"] if path == f"/models/{folder}"]
+
 
 @pytest.fixture
 def tmp_store(tmp_path, monkeypatch):
@@ -41,8 +54,8 @@ def world(tmp_path, tmp_store):
     photo_service = PhotoService(tmp_path / "photos", avatar_store, lambda level: backend, checker, sync=True)
     # Both syncs run inline: a background sync holds a state lease, and on a slow machine it can still be running when
     # a test removes a companion, which then (rightly) refuses.
-    services = companion.Services({"imagegen": {}}, avatar_store, photo_service, checker, comfy=types.SimpleNamespace(
-        health=lambda: {"online": True, "missing": []}), living_store=LivingStore(avatar_store, checker, sync=True))
+    services = companion.Services({"imagegen": {}}, avatar_store, photo_service, checker, comfy=StatusComfy(),
+                                  living_store=LivingStore(avatar_store, checker, sync=True))
     companion.set_services(services)
     yield types.SimpleNamespace(store=tmp_store, avatars=avatar_store, photos=photo_service, backend=backend,
                                 checker=checker, forge=forge_root, tmp=tmp_path)
@@ -276,6 +289,26 @@ def test_blocked_and_pending_pictures_have_no_image(client, world):
 def test_status_route(client):
     data = client.get("/api/imagegen/status").get_json()
     assert data["comfy"]["online"] is True and data["quality"] == "standard"
+    engine = data["engine"]
+    assert (engine["setting"], engine["engine"], engine["card_gb"]) == ("auto", "sensenova", 32)       # a test's stand-in backend
+    assert engine["engines"]["sensenova"] == {"name": "SenseNova U1.6", "missing": [], "seconds": 23, "ram_mb": 6289}
+    assert engine["engines"]["moss"]["missing"][0] == "diffusion_models/moss_image_sft_int8_convrot.safetensors"
+
+
+def test_the_picture_engine_is_chosen_in_settings_and_kept(client, world):
+    from core.config import get_config
+    built_in = imagegen.BuiltInBackend(companion.get_services().comfy)
+    world.photos.backend_for.built_in = built_in
+    for headers in ({"Origin": "http://evil.example"}, {"Sec-Fetch-Site": "cross-site"}):
+        assert client.post("/api/imagegen/engine", json={"engine": "moss"}, headers=headers).status_code == 403
+    assert client.post("/api/imagegen/engine", json={"engine": "fastest"}).status_code == 400
+    assert built_in.setting == "auto"
+    assert client.post("/api/imagegen/engine", json={"engine": "moss"}).get_json() == {"setting": "moss"}
+    assert built_in.setting == "moss" and get_config()["imagegen"]["engine"] == "moss"        # saved in config.yaml
+    data = client.get("/api/imagegen/status").get_json()
+    assert (data["engine"]["setting"], data["engine"]["engine"]) == ("moss", "moss")
+    assert len(data["comfy"]["missing"]) == 4                                                # MOSS's files, for Settings to name
+    assert imagegen.backend_factory(get_config(), ".", comfy=built_in.comfy).built_in.setting == "moss"   # after a restart too
 
 
 # ---------------------------------------------------------------- the chat engine

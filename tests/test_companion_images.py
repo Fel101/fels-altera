@@ -118,8 +118,8 @@ def test_backend_factory_uses_the_workflow_only_for_levels_that_name_one(tmp_pat
     (tmp_path / "wf.json").write_text("{}", "utf-8")
     cfg = {"imagegen": {"comfy_url": "http://127.0.0.1:1", "workflow_fallback": False, "workflows": {"explicit": "wf.json", "suggestive": ""}}}
     pick = imagegen.backend_factory(cfg, tmp_path, comfy=FakeComfy())
-    assert isinstance(pick("off"), imagegen.SenseNovaBackend)
-    assert isinstance(pick("suggestive"), imagegen.SenseNovaBackend)
+    assert isinstance(pick("off"), imagegen.BuiltInBackend)
+    assert pick("suggestive") is pick("off") is pick.built_in
     assert isinstance(pick("explicit"), imagegen.WorkflowBackend) and pick("explicit") is pick("explicit")
 
 

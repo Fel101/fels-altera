@@ -8,12 +8,35 @@ alongside factual memories, and provides mood-aware response guidance.
 import logging
 import json
 import re
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 import threading
 from core.constants import LLM_TEMPERATURE_ANALYSIS, LLM_MAX_TOKENS_DEFAULT
 from core.datastore import get_datastore
 
 LOGGER = logging.getLogger(__name__)
+
+
+MOOD_LASTS = timedelta(hours=24)       # after this the last mood says nothing about how the person feels now
+TREND_MESSAGES = 1000                  # the mood trend looks at no more than this many of the newest messages
+
+
+def mood_label(mood) -> str:
+    """The emotion in a message's saved mood, or ''. Up to 1.3.0 it was saved as "emotion", which nothing read."""
+    label = (mood.get("primary_emotion") or mood.get("emotion")) if isinstance(mood, dict) else ""
+    return label if isinstance(label, str) else ""
+
+
+def current_mood(messages):
+    """How the person feels now, out of a chat's messages (oldest first): (the message, its emotion). None when that is not
+    known, neutral, or from too long ago. The prompt and the knowledge report both use this."""
+    from core.knowledge import utc
+    for message in reversed(messages):
+        label = mood_label(message.mood) if message.role == "user" else ""
+        if label:
+            said = utc(message.timestamp)
+            fresh = said is not None and datetime.now(UTC) - said < MOOD_LASTS
+            return (message, label) if fresh and label != "neutral" else None
+    return None
 
 
 # Module-level lock for LLM calls to prevent concurrent request race conditions
@@ -180,12 +203,10 @@ class EmotionalMemoryStore:
     def __init__(self):
         pass
 
-    def add_emotional_context(self, session_id, message_text, emotion_data, role="user"):
-        """Add emotional metadata to a message in the database."""
-
-        store = get_datastore()
-        store.update_message_mood(session_id, role, {
-            "emotion": emotion_data["primary_emotion"],
+    def add_emotional_context(self, message, emotion_data):
+        """Save the emotion with the message it was read from, unless its text changed meanwhile."""
+        get_datastore().update_message_mood(message.id, message.content, {
+            "primary_emotion": emotion_data["primary_emotion"],
             "intensity": emotion_data.get("intensity", 0.5),
             "valence": emotion_data.get("valence", 0.0),
             "secondary_emotions": emotion_data.get("secondary_emotions", []),
@@ -194,43 +215,48 @@ class EmotionalMemoryStore:
         })
 
     def get_emotional_history(self, session_id=None, limit=30):
-        """Get recent emotional history — reads from user_profile.yaml."""
+        """The person's latest moods, newest first: from their messages and, over all chats, from the profile file, where
+        earlier versions kept them."""
+        from core.knowledge import utc
         from core.profile import load_user_profile
-        profile = load_user_profile()
-
-        history = profile.get("mood_history", [])
-        results = []
-
-        for entry in reversed(history[-limit:]):  # newest first, limited
-            results.append({
+        limit = max(1, min(limit, TREND_MESSAGES))
+        found = []
+        for message in get_datastore().get_messages_with_mood(limit, session_id=session_id):
+            when = utc(message.timestamp)
+            found.append((when, {
+                "emotion": mood_label(message.mood) or "neutral",
+                "intensity": message.mood.get("intensity", 0.3),
+                "valence": message.mood.get("valence", 0.0),
+                "timestamp": when.isoformat() if when else "",
+                "message_preview": message.content[:50],
+                "analysis": message.mood.get("analysis", ""),
+                "secondary_emotions": message.mood.get("secondary_emotions", []),
+                "message_id": message.id
+            }))
+        previews = {entry["message_preview"] for _, entry in found}      # the same message was often saved in both
+        for entry in (load_user_profile().get("mood_history") or []) if session_id is None else []:
+            if not isinstance(entry, dict) or entry.get("message_preview") in previews:
+                continue
+            when = utc(entry.get("timestamp"), stored_in_utc=False)
+            found.append((when, {
                 "emotion": entry.get("emotion", "neutral"),
                 "intensity": entry.get("intensity", 0.3),
                 "valence": entry.get("valence", 0.0),
-                "timestamp": entry.get("timestamp", ""),
+                "timestamp": when.isoformat() if when else "",
                 "message_preview": entry.get("message_preview", ""),
                 "analysis": "",
                 "secondary_emotions": [],
                 "message_id": None
-            })
-
-        return results
+            }))
+        oldest = datetime.min.replace(tzinfo=UTC)
+        found.sort(key=lambda item: (item[0] or oldest, item[1]["message_id"] or 0), reverse=True)
+        return [entry for _, entry in found[:limit]]
 
     def get_mood_trend(self, days=7):
-        """Get mood trend over the last N days — reads from user_profile.yaml."""
-        from core.profile import load_user_profile
-        profile = load_user_profile()
-
-        history = profile.get("mood_history", [])
-        cutoff = datetime.now() - timedelta(days=days)
-
-        moods = []
-        for entry in reversed(history):  # oldest first
-            try:
-                ts = datetime.fromisoformat(entry.get("timestamp", ""))
-                if ts >= cutoff:
-                    moods.append(entry.get("emotion", "neutral"))
-            except (ValueError, TypeError):
-                pass
+        """Get mood trend over the last N days."""
+        cutoff = datetime.now(UTC) - timedelta(days=days)
+        moods = [entry["emotion"] for entry in reversed(self.get_emotional_history(limit=TREND_MESSAGES))      # oldest first
+                 if entry["timestamp"] and datetime.fromisoformat(entry["timestamp"]) >= cutoff]
 
         # Calculate trend
         if not moods:
@@ -310,8 +336,15 @@ def get_emotion_guidance(emotion_data):
 emotional_store = EmotionalMemoryStore()
 
 
-def analyze_and_store_emotion(text, session_id=None, role="user"):
-    """Analyze emotion and store it — convenience function used by altera.py."""
+def _latest_message(session_id, role):
+    if not session_id:
+        return None
+    return next((m for m in reversed(get_datastore().get_messages(session_id, limit=20)) if m.role == role), None)
+
+
+def analyze_and_store_emotion(text, session_id=None, role="user", message=None):
+    """Analyze emotion and store it with `message`, or with the chat's latest one from `role`."""
+    message = message or _latest_message(session_id, role)       # before the analysis: a newer one can come meanwhile
     # Try to get an LLM client for detection
     llm_client = None
     try:
@@ -337,8 +370,8 @@ def analyze_and_store_emotion(text, session_id=None, role="user"):
         LOGGER.exception("Detection failed, using default")
         emotion_data = _default_emotion(text)
 
-    if session_id:
-        emotional_store.add_emotional_context(session_id, text, emotion_data, role)
+    if message:
+        emotional_store.add_emotional_context(message, emotion_data)
 
     return emotion_data
 
@@ -349,10 +382,17 @@ RUN_INLINE = False
 
 def analyze_later(text, session_id=None, role="user") -> None:
     """analyze_and_store_emotion in the background. The reply is finished (and the next message can be sent) without
-    waiting for it: a reasoning model can think about the mood for half a minute."""
+    waiting for it: a reasoning model can think about the mood for half a minute. By then the person may have written
+    again, so the message it is about is looked up now."""
+    try:
+        message = _latest_message(session_id, role)
+    except Exception:
+        LOGGER.exception("Cannot find the message to analyse")
+        return
+
     def job():
         try:
-            analyze_and_store_emotion(text, session_id=session_id, role=role)
+            analyze_and_store_emotion(text, session_id=session_id, role=role, message=message)
         except Exception:
             LOGGER.exception("Emotion analysis error after the reply")
     if RUN_INLINE:

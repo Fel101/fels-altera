@@ -12,6 +12,9 @@ module.exports=function mainPage(options={}){
   append(...children){for(const node of children){if(node.parent)node.remove();node.parent=this;this.children.push(node);}}appendChild(node){this.append(node);return node;}
   replaceChildren(...children){this.children=[];this.html=null;this.append(...children);if(this.tag==='select')this.value=(children.find(x=>x.selected)||children[0])?.value||'';}
   remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=null;}
+  get nextElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1]||null;}
+  after(...nodes){const home=this.parent;for(const node of nodes){node.remove();node.parent=home;}home.children.splice(home.children.indexOf(this)+1,0,...nodes);}
+  replaceWith(node){this.after(node);this.remove();}
   setAttribute(name,value){this.attributes[name]=value;if(name==='class')this.className=value;if(name.startsWith('data-'))this.dataset[name.slice(5)]=value;}
   removeAttribute(name){delete this.attributes[name];if(name==='title')this.title='';}getAttribute(name){return this.attributes[name]??null;}
   addEventListener(name,fn){(this.events[name]||=[]).push(fn);}dispatchEvent(event){for(const fn of this.events[event.type]||[])fn(event);return true;}

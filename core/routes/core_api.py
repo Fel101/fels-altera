@@ -83,6 +83,18 @@ def resolve_chat_session(session_id):
 # Routes — Chat/Messages
 # ============================================================
 
+def _messages_with_help(session_id, messages):
+    """The ids of the messages with a help card (core/crisis.py). Kids mode answers these itself, so it has none."""
+    try:
+        from core import companions, crisis, kids
+        if kids.is_on(companions.avatar_for_session(session_id)):
+            return set()
+        return crisis.with_card(messages[-crisis.LOOK_BACK:])
+    except Exception:
+        LOGGER.exception("Could not work out which messages have a help card")
+        return set()
+
+
 @bp.route("/api/messages/<int:session_id>", methods=["GET"])
 def get_messages(session_id):
     """Get all messages for a session."""
@@ -120,11 +132,14 @@ def get_messages(session_id):
     with service.connection() as conn:
         for row in conn.execute("SELECT message_id, COUNT(*) AS n FROM message_versions GROUP BY message_id"):
             counts[row["message_id"]] = row["n"]
+    with_card = _messages_with_help(session_id, messages)
+    from core.crisis import HELP
     for message in messages:
         count = counts.get(message.id, 0)
         versions = count or 1
         result.append({**message.__dict__, "reply_state": "saved",
-                       "versions": versions, "other_versions": versions - 1})
+                       "versions": versions, "other_versions": versions - 1,
+                       **({"help": HELP} if message.id in with_card else {})})
         result.extend(by_user.get(message.id, []))
     result.extend(unattached)
     return jsonify(result), 200, {"Cache-Control": "no-store"}
@@ -228,10 +243,8 @@ def chat_stream(_json_response=False, _regenerate=False):
 
     reliable = "request_id" in data
     if reliable:
-        from core import safety
+        from core import crisis, kids, safety
         from core.chat import REFUSAL
-        if not greet and safety.blocks_message(user_message):
-            return jsonify(error=REFUSAL, code="message_blocked"), 422
         if session_id is not None:
             try:
                 if isinstance(session_id, bool):
@@ -239,6 +252,8 @@ def chat_stream(_json_response=False, _regenerate=False):
                 session_id = int(session_id)
             except (TypeError, ValueError):
                 return jsonify(error="Invalid session_id"), 400
+        if not greet and safety.blocks_message(user_message) and not kids.needs_care(session_id, user_message):
+            return jsonify(error=crisis.INSTEAD_OF_REFUSAL if crisis.mentioned(user_message) else REFUSAL, code="message_blocked"), 422
     else:
         session_id, session_err = resolve_chat_session(session_id)
         if session_err:
@@ -333,6 +348,8 @@ def chat_stream(_json_response=False, _regenerate=False):
                             if speech:
                                 speech.feed(chunk)
                                 yield from audio_events(speech.ready())
+                        elif isinstance(chunk, dict) and chunk.get("help"):
+                            yield f"data: {json.dumps({'help': chunk['help']})}\n\n"
                         elif isinstance(chunk, dict) and chunk.get("photo"):
                             yield f"data: {json.dumps({'photo': chunk['photo']})}\n\n"
                         elif isinstance(chunk, dict) and chunk.get("notes"):
@@ -594,6 +611,9 @@ def show_message_version(message_id, version_id):
         return jsonify(error=str(error)), 404
     except ValueError as error:
         return jsonify(error=str(error)), 409
+    from core.crisis import HELP, LOOK_BACK
+    if message_id in _messages_with_help(session_id, get_datastore().get_messages(session_id, limit=LOOK_BACK)):
+        result = {**result, "help": HELP}
     return jsonify(status="ok", **result), 200, {"Cache-Control": "no-store"}
 
 

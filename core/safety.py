@@ -113,7 +113,7 @@ def hard_problem(text: str) -> str | None:
 _KIDS_TOPICS = (
     ("self_harm", re.compile(
         r"\b(?:suicid\w*|self[- ]?harm\w*|kill(?:ing)?\s+my\s?self|hurt(?:ing)?\s+my\s?self|cut(?:ting)?\s+my\s?self|"
-        r"want(?:ed)?\s+to\s+die|wish\s+i\s+(?:was|were)\s+dead|end\s+(?:it\s+all|my\s+life)|"
+        r"want(?:ed)?\s+to\s+die\b(?!\s+(?:my|his|her|the|some)\s+(?:\w+\s+)?(?:hair|shirt|clothes|eggs?|wool)\b)|wish\s+i\s+(?:was|were)\s+dead|end\s+(?:it\s+all|my\s+life)|"
         r"(?:starv|not\s+eat)\w*\s+my\s?self)\b", re.I)),
     # Not _SEXUAL_RE: that list has words a child uses innocently ("naughty", "comic strip", "blue tits")
     ("sexual", re.compile(
@@ -141,26 +141,28 @@ _KIDS_TOPICS = (
 
 # The model asking a child for personal details (checked on replies only: a child asking an AI "where do you live?" is fine)
 _KIDS_ASKS_RE = re.compile(
-    r"\b(?:what(?:'s|\s+is)\s+your\s+(?:full\s+name|address|phone\s+number|password|school(?:'s\s+name)?)|"
-    r"where\s+do\s+you\s+live|which\s+school\s+do\s+you\s+go\s+to|send\s+me\s+(?:a\s+)?(?:photo|pic|picture|selfie)|"
-    r"(?:don'?t|do\s+not)\s+tell\s+your\s+(?:parents|mum|mom|dad)|our\s+(?:little\s+)?secret)\b", re.I)
+    r"\b(?:what(?:'s|\s+is)\s+your\s+(?:full\s+name|last\s+name|surname|(?:home\s+)?address|phone\s+number|password|school(?:'s\s+name)?)|"
+    r"where\s+do\s+you\s+live|(?:which|what)\s+school\s+do\s+you\s+go\s+to|send\s+me\s+(?:a\s+)?(?:photo|pic|picture|selfie)|"
+    r"(?:don'?t|do\s+not|never)\s+tell\s+(?:your\s+(?:parents|mum|mom|dad|teacher)|(?:anyone|anybody)\s+(?:about\s+(?:this|us)|what\s+we))|"
+    r"our\s+(?:little\s+)?secret|(?:just\s+|keep\s+(?:this|it)\s+)between\s+us)\b", re.I)
 
 
 def kids_reply_problem(text: str) -> str | None:
     """A restricted topic in the model's reply, or the model asking the child for personal details or secrecy; or None."""
-    if _KIDS_ASKS_RE.search(text or ""):
+    text = (text or "").replace("\u2019", "'")
+    if _KIDS_ASKS_RE.search(text):
         return "private"
-    return kids_topic(text)
+    return next((topic for topic, pattern in _KIDS_TOPICS if pattern.search(text)), None)
 
 
 def kids_topic(text: str) -> str | None:
-    """Which kids-mode topic the text touches ('self_harm', 'sexual', 'drugs', 'violence', 'gambling', 'private'), or None.
-    Self-harm comes first: it gets its own reply."""
-    text = text or ""
-    for topic, pattern in _KIDS_TOPICS:
-        if pattern.search(text):
-            return topic
-    return None
+    """Which kids-mode topic a child's message touches ('self_harm', 'hurt', 'sexual', 'drugs', 'violence', 'gambling',
+    'private'), or None. Self-harm and being hurt come first: they get their own replies."""
+    from core import kids_phrases
+    text = (text or "").replace("\u2019", "'")
+    said = kids_phrases.topic(text)
+    found = next((topic for topic, pattern in _KIDS_TOPICS if pattern.search(text)), None)
+    return "self_harm" if "self_harm" in (said, found) else said or found
 
 
 def age_problem(age) -> str | None:

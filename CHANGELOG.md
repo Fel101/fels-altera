@@ -2,6 +2,39 @@
 
 What changed in each version of Altera, for the people using it. The version is shown at the bottom of Settings.
 
+## 1.3.1 (2026-12-24)
+
+Memories that no longer get lost, and better help for someone who is being hurt or wants to die.
+
+- **A help card when someone wants to die.** In every chat outside Kids mode, a message that says so now gets a card
+  under it with helpline numbers for the US, Canada, the UK and Ireland, and a link to findahelpline.com for other
+  countries. The card is there before the model answers. It also comes when your companion notices a hint and asks
+  about it. For the next few messages your companion is told to take it seriously and leave out jokes and flirting.
+  The card depends on word lists, which miss many hints, and Altera contacts nobody. [What it does, and its
+  limits](docs/SAFETY.md#when-someone-may-want-to-die)
+- **Kids mode hears more calls for help.** It knows many more ways a child might say that they want to die or that
+  someone hurts them. Being hurt now has its own reply: it isn't their fault, and they should tell a grown-up who
+  isn't the person doing it. Such a message is answered even when its words are ones Altera otherwise refuses.
+- **Your chat model checks what the word lists miss.** In Kids mode it is first asked whether a child's message may be
+  such a call for help, so a pal's replies start a little later. How well it works depends on the model. Altera does
+  not alert you, so read your child's chats now and then. [Kids mode](docs/KIDS_MODE.md)
+- **Those messages stay away from the model.** Kids mode answered a message on a restricted topic itself, but the
+  message could still go to the model later, as part of the chat's history or for notes and memories. It no longer
+  does.
+- **Kids mode stops more replies that ask for too much**, such as "What's your address?" or "Let's keep this between
+  us."
+- **A fact that changes is no longer lost.** "No longer likes coffee" counted as a repeat of "Likes coffee" and was
+  dropped. Altera now keeps both, and your companion sees when you said each one and goes by the later one. [Memory
+  controls](docs/MEMORY_CONTROLS.md)
+- **An older chat keeps its messages.** When you had several chats with one companion, tidying up a long one could
+  hide another one's messages from your companion. Each chat now has its own place in the notes.
+- **Your companion knows your mood.** Altera worked out the mood of your messages, but your companion was never told.
+  Now the latest one counts for a day, stays with the message it came from, and shows in the timeline.
+
+For contributors: the new modules are `core/crisis.py` and `core/kids_phrases.py`, messages and the reply stream can
+carry `help` ([API reference](docs/API_REFERENCE.md)), and `DataStore.update_message_mood` takes a message ID and its
+text.
+
 ## 1.3.0 (2026-12-08)
 
 Pictures on 8 to 16 GB cards, and fixes from a code review.

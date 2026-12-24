@@ -31,7 +31,7 @@ Deleting a session clears its receipt.
 | `session_id` | INTEGER, reference to sessions | Conversation owner |
 | `role` | TEXT, required | `user`, `assistant` or `system` |
 | `content` | TEXT, required | Visible message text |
-| `mood` | TEXT, nullable | Serialized mood data when analyzed |
+| `mood` | TEXT, nullable | JSON mood of a user message once analyzed: `primary_emotion` (`emotion` up to 1.3.0), `intensity`, `valence`, `secondary_emotions`, `analysis`, `timestamp` |
 | `timestamp` | TIMESTAMP, current time | Message time |
 
 `idx_messages_session(session_id, id)` supports ordered history. API edits/deletes and answer replacement retire replay copies and invalidate derived companion knowledge. Partial failed/stopped answers are request records rather than confirmed assistant rows.
@@ -91,6 +91,7 @@ Columns are `key TEXT PRIMARY KEY`, `value TEXT` and `updated_at TIMESTAMP DEFAU
 | `onboarding_complete`, `last_active_session` | Onboarding/navigation state |
 | `dataset_epoch` | `{value, required}` to reject stale tabs after restore or successful global clear |
 | `knowledge_recall:<owner>` | `through` message-ID boundary and reset metadata |
+| `kids_recognised` | Messages the chat model recognised in kids mode as a child asking for help: message ID to topic and text hash, without the text. Removed when the message is deleted or edited |
 | `knowledge_dirty_owner:<owner>` | Companion-wide derived-knowledge pause |
 | `knowledge_dirty:<session_id>` | Session invalidation state |
 
@@ -138,7 +139,7 @@ Backups use a logical snapshot of IDs, documents, metadata and embeddings plus t
 | `data/addons/<name>/` | Data directory for an installed add-on |
 | `data/secret_key` | Persistent session signing key |
 | `data/avatars/<id>/` | Avatar card, portrait/body, living frames, companion state |
-| `data/avatars/<id>/notes/` | `about_you.md`, `our_story.md`, state/provenance and up to eight older versions per note |
+| `data/avatars/<id>/notes/` | `about_you.md`, `our_story.md`, up to eight older versions per note, and `state.json`: provenance and, under `chats`, how far each chat was read and compacted |
 | `data/photos/` | Generated/imported pictures, metadata and synchronization receipts |
 | `data/companions.json` | Legacy-companion migration receipt |
 | `data/conversations.before-companions.db` | Pre-companion-migration database copy when migration ran |

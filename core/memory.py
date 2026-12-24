@@ -366,6 +366,29 @@ class MemoryExtractor:
         return memories
 
 
+# Two statements can be close without saying the same: the embedding model puts "Is allergic to peanuts" and "Is not
+# allergic to peanuts" at 0.98. So the words decide whether a new statement repeats an old one or changes it.
+_SKIPPED = frozenset("a an the user user's person person's they their them".split())
+_SAME_WORD = dict.fromkeys(("likes", "love", "loves", "enjoy", "enjoys"), "like")
+# A statement with one of these says something else than the same statement without it.
+_TURNS = frozenset(("not no never longer anymore used stopped quit former formerly ex without less until hardly rarely "
+                    "died dead passed lost sold gave was were had ago before").split())
+
+
+def _statement_words(text) -> list:
+    text = str(text or "").lower().replace("\u2019", "'")
+    for short, full in (("can't", "can not"), ("cannot", "can not"), ("won't", "will not"), ("n't", " not")):
+        text = text.replace(short, full)
+    return [_SAME_WORD.get(word, word) for word in re.findall(r"[^\W_]+(?:'[^\W_]+)?", text) if word not in _SKIPPED]
+
+
+def restates(new, old) -> bool:
+    """Whether `new` says nothing that `old` does not: the same words, or only the words `old` begins with. When in doubt the
+    answer is no, because then both are kept; a yes keeps only the old one."""
+    new, old = _statement_words(new), _statement_words(old)
+    return bool(new) and old[:len(new)] == new and not _TURNS.intersection(old[len(new):])
+
+
 class MemoryDeduplicator:
     """Detect and merge duplicate memories to keep the knowledge base clean."""
 
@@ -415,7 +438,9 @@ class MemoryDeduplicator:
                     if other_index == index or other["id"] in processed:
                         continue
                     score = self._score(text, words, other_text, other_words)
-                    if score >= self.threshold:
+                    # "Likes coffee" is inside "No longer likes coffee", and merging those would keep neither
+                    if score >= self.threshold and not _TURNS.intersection(
+                            set(_statement_words(text)) ^ set(_statement_words(other_text))):
                         group.append(other)
                         scores.append(score)
 
@@ -595,7 +620,10 @@ class MemoryManager:
         return self.store_extracted(found, session_id=session_id, avatar_id=avatar_id, extracted_by="phrases")
 
     def store_extracted(self, extracted, session_id=None, avatar_id=None, source_refs=None, extracted_by=None):
-        """Save facts another pass already wrote (the model, or the phrase matcher), merging repeats."""
+        """Save facts another pass already wrote (the model, or the phrase matcher).
+
+        A fact said again confirms the memory there is. One that changed ("Likes coffee", then "No longer likes coffee")
+        is saved beside it: both are true of their time, and the prompt gives their dates (MemorySection)."""
         from core import safety
         from core.datastore import get_datastore
         from core.knowledge import attach_sources, can_recall
@@ -614,6 +642,8 @@ class MemoryManager:
             merged = False
             for ex in existing:
                 if not can_recall(ex, ds) or not ex.get("similarity") or ex["similarity"] <= 0.85:
+                    continue
+                if not restates(content, ex.get("content")):
                     continue
                 meta = ex.get("metadata") or {}
                 current = float(meta.get("confidence", 0))
@@ -642,9 +672,9 @@ class MemoryManager:
         return stored_ids
 
     def get_relevant_memories(self, query, limit=5, avatar_id=None):
-        """Get memories relevant to a given query (only one companion's, when `avatar_id` is given)."""
+        """Get memories relevant to a given query (only one companion's, when `avatar_id` is given), each with `said_at`."""
         from core.datastore import get_datastore
-        from core.knowledge import can_recall, dirty
+        from core.knowledge import can_recall, dirty, said_at
         from core import safety
         owner, ds = avatar_id or '', get_datastore()
         if dirty(ds, owner):
@@ -665,7 +695,8 @@ class MemoryManager:
                 continue
             ranking = describe(memory.get('metadata'), now, memory.get('similarity'))
             eligible.append({**memory, 'ranking': ranking})
-        return sorted(eligible, key=lambda m: (-(m['ranking']['ranking_score'] or 0), str(m['id'])))[:limit]
+        best = sorted(eligible, key=lambda m: (-(m['ranking']['ranking_score'] or 0), str(m['id'])))[:limit]
+        return [{**memory, 'said_at': said_at(memory, ds)} for memory in best]
 
     @staticmethod
     def capture_recall(ds, owner, memories):

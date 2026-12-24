@@ -472,3 +472,98 @@ def test_companion_state_is_kept_beside_the_avatar(world):
     world.avatars.update_state(record["id"], self_view="x")
     assert world.avatars.state(record["id"]) == {"first_met": "now", "self_view": "x"}
     assert world.avatars.update_state("nobody-here-1", a=1) == {}
+
+
+# ---------------------------------------------------------------- one companion, several chats
+
+def second_chat(world, avatar_id, pairs):
+    """Another chat with the same companion, as importing or splitting a chat makes."""
+    sid = world.store.create_session("Another chat")
+    world.store.set_session_avatar(sid, avatar_id)
+    for user, reply in pairs:
+        world.store.save_message(sid, "user", user)
+        world.store.save_message(sid, "assistant", reply)
+    return sid
+
+
+def test_tidying_up_one_chat_leaves_the_other_chats_history_in_its_prompt(engine, world):
+    record = active_avatar(world)
+    svc = service(world, NotesLLM(), keep_recent=4)
+    notes.set_notes_service(svc)
+    older = chat_of(world, record["id"], talk(4, "older"))
+    newer = second_chat(world, record["id"], talk(10, "newer"))
+    assert svc.run_now(record["id"], newer, trim=True)["ok"]
+    engine.send_message("back here", older)
+    sent = [m["content"] for m in engine.llm.calls[-1][1:]]
+    assert sent[0] == "older 0 from the person" and len(sent) == 9 and sent[-1] == "back here"
+    engine.send_message("and here", newer)                                      # the tidied chat still starts where it was cut
+    assert [m["content"] for m in engine.llm.calls[-1][1:]][0] == "newer 8 from the person"
+    assert svc.status(record["id"], older)["compacted_through"] == 0 < svc.status(record["id"], newer)["compacted_through"]
+
+
+def test_each_chats_messages_reach_the_notes_whichever_chat_was_read_first(world):
+    record = active_avatar(world)
+    older = chat_of(world, record["id"], talk(3, "older"))
+    newer = second_chat(world, record["id"], talk(3, "newer"))
+    llm = NotesLLM()
+    svc = service(world, llm, every_messages=3)
+    assert svc.run_now(record["id"], newer) == {"ok": True, "chunks": 1}
+    assert svc.status(record["id"], older)["waiting"] == 3 and svc.status(record["id"], newer)["waiting"] == 0
+    assert svc.plan(record["id"], older, 100, 8192, 500) == "pass"
+    assert svc.run_now(record["id"], older) == {"ok": True, "chunks": 1}
+    assert "older 2 from the person" in llm.calls[1][1]["content"] and "newer" not in llm.calls[1][1]["content"]
+    assert svc.run_now(record["id"], newer) == {"ok": True, "chunks": 0}         # read once, not again
+    assert svc.run_now(record["id"], older) == {"ok": True, "chunks": 0}
+
+
+def test_a_failed_rewrite_in_a_long_chat_does_not_hold_up_a_short_one(world):
+    record = active_avatar(world)
+    longer = chat_of(world, record["id"], talk(20, "longer"))
+    shorter = second_chat(world, record["id"], talk(4, "shorter"))
+    svc = service(world, NotesLLM("not the two notes", answer()), every_messages=3)
+    assert svc.run_now(record["id"], longer)["ok"] is False
+    assert svc.plan(record["id"], longer, 100, 8192, 500) is None                # this one just failed: wait
+    assert svc.plan(record["id"], shorter, 100, 8192, 500) == "pass"
+
+
+def test_marks_saved_before_chats_had_their_own_stay_with_the_chat_they_were_made_in(world):
+    record = active_avatar(world)
+    older = chat_of(world, record["id"], talk(4, "older"))
+    newer = second_chat(world, record["id"], talk(6, "newer"))
+    ids = [m.id for m in world.store.get_messages(newer, limit=50)]
+    llm = NotesLLM()
+    svc = service(world, llm, keep_recent=2)
+    svc.store.update_state(record["id"], noted_through=ids[-1], compacted_through=ids[-5], source_session_id=newer)
+    assert svc.history_after(record["id"], newer) == ids[-5] and svc.history_after(record["id"], older) == 0
+    assert svc.run_now(record["id"], older)["chunks"] == 1                        # the messages the old marks had skipped
+    assert "older 0 from the person" in llm.calls[0][1]["content"]
+    assert svc.history_after(record["id"], newer) == ids[-5]                      # and the other chat's marks survive that
+    assert svc.run_now(record["id"], newer)["chunks"] == 0
+
+
+def test_an_old_mark_belongs_to_the_chat_its_message_is_in(world):
+    """One chat was tidied up, then the notes read another: the state named the second, but the cut was in the first."""
+    record = active_avatar(world)
+    tidied = chat_of(world, record["id"], talk(6, "tidied"))
+    read = second_chat(world, record["id"], talk(3, "read"))
+    cut = world.store.get_messages(tidied, limit=50)[-5].id
+    svc = service(world, NotesLLM())
+    svc.store.update_state(record["id"], noted_through=world.store.get_messages(read, limit=50)[-1].id,
+                           compacted_through=cut, source_session_id=read)
+    assert svc.history_after(record["id"], tidied) == cut and svc.history_after(record["id"], read) == 0
+    assert svc.status(record["id"], read)["waiting"] == 0
+
+
+def test_after_the_upgrade_a_long_older_chat_is_not_read_again_from_the_start(world):
+    record = active_avatar(world)
+    older = chat_of(world, record["id"], talk(40, "older"))
+    newer = second_chat(world, record["id"], talk(3, "newer"))
+    llm = NotesLLM()
+    svc = service(world, llm, every_messages=5)
+    svc.store.update_state(record["id"], noted_through=world.store.get_messages(newer, limit=50)[-1].id, source_session_id=newer)
+    svc.run_now(record["id"], newer)                                             # the old marks outlive the first new one
+    assert svc.status(record["id"], older)["waiting"] == 5
+    svc.run_now(record["id"], older)
+    asked = llm.calls[-1][1]["content"]
+    assert len(llm.calls) == 1 and "older 35 from the person" in asked and "older 34 from the person" not in asked
+    assert svc.history_after(record["id"], older) == 0                           # all of it is still in her prompt

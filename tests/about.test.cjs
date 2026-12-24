@@ -13,7 +13,7 @@ test('About stays available while the core template has no optional content cont
     assert.match(page, /\{\{ panel\.html \}\}/);
 });
 
-test("About describes Fel's Studio and links to all four apps", () => {
+test("About describes Fel's Studio and links to all four apps and a helpline", () => {
     const about = page.slice(page.indexOf('id="aboutOverlay"'), page.indexOf('<!-- Avatar picker -->'));
     assert.match(about, /Part of Fel's Studio/);
     assert.deepEqual(Array.from(about.matchAll(/<a href="([^"]+)"[^>]*>([^<]+)<\/a>/g),
@@ -22,6 +22,7 @@ test("About describes Fel's Studio and links to all four apps", () => {
         ['Voice Lab', 'https://github.com/Fel101/fels-voice-lab'],
         ['NPC Forge', 'https://github.com/Fel101/fels-npc-forge'],
         ['Altera', 'https://github.com/Fel101/fels-altera'],
+        ['a helpline in your country', 'https://findahelpline.com'],
     ]);
 });
 

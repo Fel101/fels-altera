@@ -79,6 +79,32 @@ def can_recall(memory, store):
     return all(s['status'] == 'current' for s in sources)
 
 
+def said_at(memory, store):
+    """When the person last said this (its newest source message) or, without a source, when it was added or corrected.
+    UTC with its offset, or '' when unknown."""
+    metadata = memory.get('metadata') or {}
+    messages = [store.get_message(ref['message_id']) for ref in references(metadata)
+                if isinstance(ref, dict) and type(ref.get('message_id')) is int]
+    times = [utc(message.timestamp) for message in messages if message]
+    if not messages:
+        # Added by hand: written in this PC's own time, a correction with its offset
+        corrected = metadata.get('user_context') == 'manual_corrected'
+        times = [utc(metadata.get('updated_at' if corrected else 'created_at'), stored_in_utc=False)]
+    known = [value for value in times if value]
+    return max(known).isoformat() if known else ''
+
+
+def utc(value, *, stored_in_utc=True):
+    """A saved time as an aware UTC datetime, or None. SQLite's CURRENT_TIMESTAMP is UTC without saying so."""
+    try:
+        moment = datetime.fromisoformat(str(value or ''))
+        if moment.tzinfo is None and stored_in_utc:
+            moment = moment.replace(tzinfo=UTC)
+        return moment.astimezone(UTC)
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
 def memory_review_hash(memory):
     """Bind a review to the saved fact and all of its metadata."""
     value = {'id': memory['id'], 'content': memory['content'], 'metadata': memory.get('metadata') or {}}
@@ -114,11 +140,29 @@ def dirty(store, owner):
 
 
 def prompt_messages(store, session_id, messages, *, allow_derived=True, snapshot=False):
+    """The messages the model may get, for a reply or for anything written from the chat."""
     session = store.get_session(session_id)
     through = floor(store, session.avatar_id if session else '')
     from core.presence import filter_messages
-    return filter_messages(store, session_id, [m for m in messages if m.id > through],
+    messages = _without_turned_away(store, session.avatar_id if session else '', [m for m in messages if m.id > through])
+    return filter_messages(store, session_id, messages,
                            exclude_derived=not allow_derived, snapshot=snapshot)
+
+
+def _without_turned_away(store, owner, messages):
+    """Leave out what a child said that kids mode answered itself. A chat that belongs to nobody is answered by the active
+    person (companions.avatar_for_session), so theirs are the rules for it."""
+    if not messages:
+        return messages
+    from core import companion, kids
+    try:
+        avatars = companion.get_services().avatars
+        record = avatars.get(owner) if owner else avatars.active()
+    except Exception:
+        LOGGER.exception("The chat's person could not be read, so messages on kids mode's topics are left out")
+        record = {'kind': 'pal', 'kids': True}
+    known = kids.recognised(store) if kids.is_on(record) else {}
+    return [m for m in messages if not kids.turned_away(record, m, known)]
 
 
 class KnowledgeService:

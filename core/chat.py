@@ -13,9 +13,9 @@ import logging
 import re
 import threading
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from core import adult, companions, photo_tags, safety, suite_gpu
+from core import adult, companions, crisis, photo_tags, safety, suite_gpu
 from core import notes as notes_module
 from core import photos as photos_module
 from core.turns import CURRENT_TURN, EmptyReply
@@ -171,7 +171,8 @@ class ChatEngine:
 
         Returns:
             Full response string (non-stream) or generator of chunk strings (stream). The stream can also yield
-            {"photo": {...}} dicts, after the text, for each picture she started.
+            {"photo": {...}} dicts, after the text, for each picture she started, and {"help": {...}} when the person may want
+            to die (core/crisis.py): before the text for what they said, after it when the companion asks about it.
         """
         turn = CURRENT_TURN.get()
         if turn:
@@ -194,21 +195,29 @@ class ChatEngine:
         if greet:
             user_text = ""
         else:
-            # 0. Hard rule: a sexual message that points at a minor never reaches the model, is not saved and is not remembered.
-            if safety.blocks_message(user_text) or (addon_level and safety.hard_problem(user_text)):
-                LOGGER.warning("Blocked a message by the content safety rules")
-                if stream:
-                    return iter([REFUSAL, None])
-                return (REFUSAL, []) if return_photos else REFUSAL
-
             # Kids mode: a restricted topic gets a fixed reply and never reaches the model (core/kids.py)
             if kids_on:
                 kids_reply = kids.reply_for_message(user_text)
+
+            # 0. Hard rule: a sexual message that points at a minor never reaches the model, is not saved and is not remembered.
+            # A child who tells about being hurt is answered all the same (kids.needs_care): the model still never gets it.
+            if ((safety.blocks_message(user_text) and not (kids_on and kids.needs_care(session_id, user_text)))
+                    or (addon_level and safety.hard_problem(user_text))):
+                LOGGER.warning("Blocked a message by the content safety rules")
+                refusal = self._refusal(crisis.mentioned(user_text))
+                if stream:
+                    return iter([refusal, None])
+                return (refusal, []) if return_photos else refusal
 
             # 1. Save user message
             if not regenerating:
                 self._save_message(session_id, "user", user_text)
 
+        # What the word lists let through is read by the model before it answers (kids.screen), once for each message
+        unread = kids_on and not greet and kids_reply is None
+        saved = self._last_user_message(session_id) if unread else None
+        if saved:
+            kids_reply = kids.reply_for_topic(kids.recognised_topic(saved, kids.recognised(get_datastore())))
 
         if turn:
             turn.check_cancelled()
@@ -216,6 +225,14 @@ class ChatEngine:
         context = self.build_context(session_id)
         if context.avatar_id and not greet:
             companions.mark_met(context.avatar_id)
+
+        # Someone who may want to die gets a help card on the page, and their companion is told how to answer
+        in_crisis, card, tools_allowed, reply_card = False, None, not kids_on, None
+        if not kids_on and not greet:
+            in_crisis, card, tools_allowed = self._crisis(session_id, regenerating)
+            reply_card = self._card_after_reply
+            if in_crisis:
+                context.system_prompt += "\n" + crisis.NOTE
 
         # 4. Get conversation history for the LLM
         messages = self._history_for(session_id, context)
@@ -227,6 +244,17 @@ class ChatEngine:
         from core.avatars import kind_of
         kind = kind_of(context.avatar) if context.avatar else ""
         fixed_reply = kids_reply
+        screen = None
+        if unread and kids_reply is None:
+            before = messages[-2]["content"] if len(messages) > 1 and messages[-2]["role"] == "assistant" else ""
+
+            def screen(client):
+                topic = kids.screen(client, user_text, before)
+                if CURRENT_TURN.get():
+                    CURRENT_TURN.get().check_cancelled()
+                if topic and saved:
+                    kids.remember(get_datastore(), saved, topic)
+                return kids.reply_for_topic(topic)
         if greet:
             if kind == "character":
                 fixed_reply = self._character_greeting(context.avatar, regenerating) or None
@@ -253,13 +281,14 @@ class ChatEngine:
         guard = kids.check_reply if kids_on and fixed_reply is None else None
         if addon_level:
             def guard(text):
-                return REFUSAL if safety.hard_problem(text) else None
+                return self._refusal(in_crisis) if safety.hard_problem(text) else None
         client = self._reply_client(context.avatar_id)
         if stream:
             return self._call_llm_stream(llm_messages, session_id, user_text, after_reply, fixed_reply=fixed_reply,
-                                         allow_tools=not kids_on, guard=guard, client=client)
-        reply = fixed_reply if fixed_reply is not None else self._call_llm(llm_messages, session_id, allow_tools=not kids_on,
-                                                                           client=client)
+                                         allow_tools=tools_allowed, guard=guard, client=client, screen=screen, card=card,
+                                         reply_card=reply_card)
+        reply = fixed_reply if fixed_reply is not None else self._call_llm(llm_messages, session_id, allow_tools=tools_allowed,
+                                                                           client=client, screen=screen)
         if guard:
             replacement = guard(reply)
             if replacement:
@@ -271,6 +300,36 @@ class ChatEngine:
         self._persist_reply(session_id, photo_tags.tidy(text) + "".join(f"\n[[photo:{p['id']}]]" for p in photos))
         after_reply()
         return (text, photos) if return_photos else text
+
+    @staticmethod
+    def _refusal(in_crisis) -> str:
+        return crisis.INSTEAD_OF_REFUSAL if in_crisis else REFUSAL
+
+    @staticmethod
+    def _crisis(session_id, regenerating) -> tuple:
+        """(whether this chat is about wanting to die, just now or a few messages ago; the help card for the person's message or
+        None; whether the web may be searched). A fault here must not cost them the reply."""
+        try:
+            ds = get_datastore()
+            if regenerating:
+                said = ds.get_messages_before(session_id, CURRENT_TURN.get().regenerate["cutoff"], crisis.LOOK_BACK)
+                return crisis.recent(said), None, not crisis.no_search(said)         # its card is on the page already
+            said = ds.get_messages(session_id, limit=crisis.LOOK_BACK)
+            newest = next((m.id for m in reversed(said) if m.role == "user"), None)
+            return crisis.recent(said), crisis.HELP if newest in crisis.with_card(said) else None, not crisis.no_search(said)
+        except Exception:
+            LOGGER.exception("Could not check whether the person needs help")
+            return False, None, True
+
+    @staticmethod
+    def _card_after_reply(session_id, message_id, reply):
+        """The help card for a saved reply in which the companion asks whether the person wants to die, or None."""
+        try:
+            if crisis.asks(reply) and message_id in crisis.with_card(get_datastore().get_messages(session_id, limit=crisis.LOOK_BACK)):
+                return crisis.HELP
+        except Exception:
+            LOGGER.exception("Could not check whether the reply needs a help card")
+        return None
 
     @staticmethod
     def _character_greeting(avatar, regenerating=False) -> str:
@@ -350,15 +409,12 @@ class ChatEngine:
             LOGGER.exception("Error building memory context")
 
         if avatar_id:
-            # Her own notes, her first days, how she sees herself, and the person's recent mood in THIS chat
+            # Her own notes, her first days, and how she sees herself
             try:
                 ctx.notes = notes_module.get_notes_service().store.read(avatar_id) if keeps["notes"] else {}
                 # the first-days persona is a companion's; a pal or a character starts as itself
                 ctx.newborn = kind_of(ctx.avatar) == "companion" and companions.is_newborn(session_id, self.config)
                 ctx.self_view = (services.avatars.state(avatar_id).get("self_view") or "") if services else ""
-                from core.knowledge import prompt_messages
-                moods = [(m.mood or {}).get("primary_emotion") for m in prompt_messages(ds, session_id, ds.get_messages(session_id, limit=20)) if m.role == "user"]
-                ctx.emotion_data['mood_history'] = [m for m in moods if m]
             except Exception:
                 LOGGER.exception("Error loading her notes")
         else:
@@ -393,6 +449,14 @@ class ChatEngine:
             # Legacy global callbacks have no source IDs. Do not reintroduce them after an explicit recall reset.
             ctx.joke_material, ctx.humor_style = [], {}
             ctx.emotion_data['mood_history'] = []
+        try:
+            from core.emotion import current_mood                       # the person's mood in THIS chat
+            from core.knowledge import prompt_messages
+            mood = current_mood(prompt_messages(ds, session_id, ds.get_messages(session_id, limit=20)))
+            if mood:
+                ctx.emotion_data['mood_history'] = [mood[1]]
+        except Exception:
+            LOGGER.exception("Error reading the recent mood")
         # Build system prompt from composed sections
         from core.expression import get_expression
         ctx.expression = get_expression(ds, ctx.avatar_id)
@@ -504,8 +568,8 @@ class ChatEngine:
                 return "\n(An imagined image was requested; its status is unavailable. It is not evidence of a real event.)"
         return _PHOTO_MARKER.sub(note, content or "")
 
-    def _call_llm(self, messages: list[dict], session_id: int, allow_tools: bool = True, client=None) -> str:
-        """Call the LLM with serialized access and handle tool calls."""
+    def _call_llm(self, messages: list[dict], session_id: int, allow_tools: bool = True, client=None, screen=None) -> str:
+        """Call the LLM with serialized access and handle tool calls. `screen`: see _call_llm_stream."""
         client = client or self.llm_client
 
         try:
@@ -514,6 +578,9 @@ class ChatEngine:
                     pass  # synchronous callers receive the final reply
                 tools = [WEB_SEARCH_TOOL] if allow_tools and self._tools_for_this_backend() else None
                 stack.enter_context(self._llm_lock)
+                instead = screen(client) if screen else None
+                if instead is not None:
+                    return instead
                 for attempt in range(1 + EMPTY_REPLY_RETRIES):
                     reply = client.chat(
                         messages,
@@ -533,9 +600,15 @@ class ChatEngine:
             raise RuntimeError("The configured model could not be reached.") from e
 
     def _call_llm_stream(self, messages: list[dict], session_id: int, user_text: str = "", after_reply=None, fixed_reply=None,
-                         allow_tools: bool = True, guard=None, client=None):
+                         allow_tools: bool = True, guard=None, client=None, screen=None, card=None,
+                         reply_card=None):
         """Call the LLM with streaming response and handle tool calls.
 
+        card: a help card for the page, sent before anything else, so it is there even when the model is not.
+        reply_card(session_id, message_id, reply) -> a help card or None: asked once the reply is saved.
+
+        screen(client) -> a fixed reply or None: asked first, when the model may be used, and its reply is the answer then
+        (kids mode).
         guard(text) -> replacement or None: when given, the reply is held back until it is complete and checked as a whole
         (kids mode), so nothing it would replace is ever shown or spoken."""
         if CURRENT_TURN.get():
@@ -544,6 +617,8 @@ class ChatEngine:
         # Save assistant message to DB inside generator (request context gone in Flask 3.x generators)
         def generate():
             LOGGER.debug("Inner stream generator started: session_id=%r", session_id)
+            if card:
+                yield {"help": card}
 
             full_response = ""          # everything the model sent
             visible = ""                # what the user sees: the same text without [[photo: ...]] tags
@@ -551,16 +626,18 @@ class ChatEngine:
             chunk_count = 0
             try:
                 with ExitStack() as stack:
-                    if fixed_reply is None:
+                    fixed = fixed_reply
+                    if fixed is None:
                         yield from suite_gpu.wait_for_reply(client, CURRENT_TURN.get(), stack)
-                    tools = [WEB_SEARCH_TOOL] if allow_tools and fixed_reply is None and self._tools_for_this_backend() else None
+                        fixed = screen(client) if screen else None
+                    tools = [WEB_SEARCH_TOOL] if allow_tools and fixed is None and self._tools_for_this_backend() else None
                     # A reasoning model now and then answers with its thinking alone, or stops at once: nothing was shown yet,
                     # so it is asked once more before the turn counts as failed.
-                    attempts = 1 if fixed_reply is not None else 1 + EMPTY_REPLY_RETRIES
+                    attempts = 1 if fixed is not None else 1 + EMPTY_REPLY_RETRIES
                     for attempt in range(attempts):
                         LOGGER.debug("Calling LLM stream: tools=%s attempt=%s", bool(tools), attempt + 1)
                         # A character's first message is the card's own text: it streams like a reply, without a model call
-                        source = iter([fixed_reply]) if fixed_reply is not None else client.chat(
+                        source = iter([fixed]) if fixed is not None else client.chat(
                             messages,
                             stream=True,
                             tools=tools,
@@ -614,8 +691,11 @@ class ChatEngine:
                 saved = photo_tags.tidy(visible) + "".join(f"\n[[photo:{p['id']}]]" for p in photos)
 
                 # Save with DataStore (creates its own connection — no Flask context needed)
-                self._persist_reply(session_id, saved)
+                message_id = self._persist_reply(session_id, saved)
                 LOGGER.debug("Saved streamed assistant message: session_id=%r", session_id)
+                late_card = reply_card(session_id, message_id, saved) if reply_card else None
+                if late_card:
+                    yield {"help": late_card}
                 for p in photos:
                     yield {"photo": p}
                 # Her notes may be due: that runs in the background, the page is only told so it can say so
@@ -740,7 +820,12 @@ class ChatEngine:
             records = ds.get_messages_before(session_id, cutoff, cfg["history_messages"])
         else:
             records = ds.get_messages_after(session_id, after) if after else ds.get_messages(session_id, limit=cfg["history_messages"])
+        from core import kids
         from core.knowledge import prompt_messages
+        # In the chat itself a note stands in for what a child said that kids mode answered: the turns still alternate, and
+        # the model sees from the fixed reply that something serious came up.
+        known = kids.recognised(ds) if kids.is_on(ctx.avatar) else {}
+        records = [replace(r, content=kids.KEPT_BACK) if kids.turned_away(ctx.avatar, r, known) else r for r in records]
         records = prompt_messages(ds, session_id, records)
         items = [{"role": r.role, "content": self._history_text(r.content)} for r in records[-cfg["history_messages"]:]]
 
@@ -814,6 +899,14 @@ class ChatEngine:
                 raise RuntimeError('The reply datastore changed.')
             return ds.save_turn_message(turn.request_id, session_id, role, content)
         return ds.save_message(session_id, role, content)
+
+    def _last_user_message(self, session_id):
+        """The message that is being answered, as it was saved."""
+        ds, turn = get_datastore(), CURRENT_TURN.get()
+        if turn and turn.regenerate:
+            message_id = turn.regenerate.get("user_message_id")
+            return ds.get_message(message_id) if message_id else None
+        return next((m for m in reversed(ds.get_messages(session_id, limit=4)) if m.role == "user"), None)
 
     def _persist_reply(self, session_id, content):
         # A reasoning-only or otherwise empty completion is not a reply. Keep

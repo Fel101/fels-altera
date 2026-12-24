@@ -39,6 +39,12 @@ Altera's MIT licence covers its own code. [Licences for models, voices and packa
 Altera marks generated chat pictures **Imagined image** and shows a card's **AI-generated** label when the card
 supplies one. Keep the supplied labels and tell people when a picture or voice is AI-generated.
 
+## If you are struggling
+
+Altera is not a person, a therapist or a crisis service, and it does not alert anyone. If you are thinking about ending
+your life, talk to someone you trust or [find a helpline in your country](https://findahelpline.com). In danger, call
+your local emergency number. [What Altera does when someone says so](SAFETY.md#when-someone-may-want-to-die)
+
 ## Add-ons and Kids mode
 
 The separate 18+ add-on is for adults only. Altera's core safety rules apply to it. Kids mode and the add-on

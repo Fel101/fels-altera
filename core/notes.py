@@ -35,6 +35,7 @@ CHARS_PER_TOKEN = 3.2                  # a cautious estimate for English text
 FALLBACK_CONTEXT = 8192                # when neither config.yaml nor LM Studio says how long the context is
 MAX_INPUT_CHARS = 14000                # conversation text handed to the model in one rewrite (about 4k tokens)
 NOTE_MAX_TOKENS = 6000                 # room for a reasoning model to think before it writes the notes
+CHAT_MARKS = ("noted_through", "compacted_through", "blocked_until_users")      # kept for each chat (NotesService.marks)
 
 DEFAULTS = {
     "enabled": True,
@@ -347,12 +348,49 @@ class NotesService:
         with self._lock:
             self._busy.discard(avatar_id)
 
+    def marks(self, avatar_id, session_id) -> dict:
+        """How far the notes have read one chat, and how much of it her prompt leaves out.
+
+        A companion can have several chats (an imported one, a split one), and message ids run through all of them, so
+        one mark for the companion made tidying up a newer chat hide the whole of an older one."""
+        state = self.store.state(avatar_id)
+        chats = state.get("chats") or {}
+        if str(session_id) in chats:
+            return dict(chats[str(session_id)])
+        return self._marks_before(state.get("before_chats") if "chats" in state else state, session_id)
+
+    def _marks_before(self, old, session_id) -> dict:
+        """One chat's part of the marks up to 1.3.0, which were the companion's. Each is a message's id, so it belongs to
+        that message's chat."""
+        ds, old = self._ds(), old or {}
+
+        def is_here(message_id):
+            message = ds.get_message(message_id)
+            return (message.session_id if message else old.get("source_session_id")) == session_id
+        noted, compacted = (int(old.get(key) or 0) for key in ("noted_through", "compacted_through"))
+        if noted and not is_here(noted):
+            # Some of this chat was read and some was skipped, and nothing says which. Read the end of it again, not all:
+            # that could be hundreds of messages, and what is old in them would be written over what is new.
+            wanted = 2 * self.cfg()["every_messages"]
+            before = ds.get_messages_before(session_id, noted + 1, limit=wanted + 1)
+            noted = before[0].id if len(before) > wanted else 0
+        return {"noted_through": noted, "compacted_through": compacted if compacted and is_here(compacted) else 0}
+
+    def _mark(self, avatar_id, session_id, marks, **changes) -> None:
+        """Move one chat's marks, with any other changes to the state. The copies outside `chats` are what 1.3.0 reads,
+        after Undo."""
+        state = self.store.state(avatar_id)
+        if "chats" not in state:
+            changes["before_chats"] = {key: state[key] for key in (*CHAT_MARKS, "source_session_id") if key in state}
+        chats = {**(state.get("chats") or {}), str(session_id): {**self.marks(avatar_id, session_id), **marks}}
+        self.store.update_state(avatar_id, **changes, **marks, chats=chats)
+
     def history_after(self, avatar_id, session_id) -> int:
         """The id of the last message that is left out of her prompt (0 = none)."""
         from core.knowledge import dirty, floor
         if dirty(self._ds(), avatar_id):
             return floor(self._ds(), avatar_id)
-        return max(floor(self._ds(), avatar_id), int(self.store.state(avatar_id).get("compacted_through") or 0))
+        return max(floor(self._ds(), avatar_id), int(self.marks(avatar_id, session_id).get("compacted_through") or 0))
 
     def plan(self, avatar_id, session_id, system_tokens: int, context: int, max_reply: int) -> str | None:
         """'compact', 'pass' or None."""
@@ -362,12 +400,12 @@ class NotesService:
             return None
         if not cfg["enabled"] or not self.store.dir(avatar_id):
             return None
-        state = self.store.state(avatar_id)
+        marks = self.marks(avatar_id, session_id)
         ds = self._ds()
         history = ds.get_messages_after(session_id, self.history_after(avatar_id, session_id))
         used = system_tokens + messages_tokens([{"content": m.content} for m in history]) + min(max_reply, int(context * 0.2))
-        unnoted = ds.count_user_messages(session_id, int(state.get("noted_through") or 0))
-        if ds.count_user_messages(session_id) < int(state.get("blocked_until_users") or 0):
+        unnoted = ds.count_user_messages(session_id, int(marks.get("noted_through") or 0))
+        if ds.count_user_messages(session_id) < int(marks.get("blocked_until_users") or 0):
             return None                                      # a rewrite failed a moment ago: wait for a few more messages
         too_big = used > context * cfg["trigger_ratio"] or len(history) > cfg["history_messages"] * 1.5
         if too_big and len(history) > cfg["keep_recent"]:
@@ -428,8 +466,8 @@ class NotesService:
     def _failed(self, avatar_id, session_id, why) -> None:
         state = self.store.state(avatar_id)
         users = self._ds().count_user_messages(session_id)
-        self.store.update_state(avatar_id, failures=int(state.get("failures") or 0) + 1, last_error=why[:300],
-                                blocked_until_users=users + 3)
+        self._mark(avatar_id, session_id, {"blocked_until_users": users + 3},
+                   failures=int(state.get("failures") or 0) + 1, last_error=why[:300])
 
     def _call(self, messages) -> str:
         if self._llm:
@@ -450,7 +488,7 @@ class NotesService:
         if dirty(ds, avatar_id):
             return {"ok": False, "error": "Repair memories from the current chat before writing new notes."}
         state = self.store.state(avatar_id)
-        noted = max(floor(ds, avatar_id), int(state.get("noted_through") or 0))
+        noted = max(floor(ds, avatar_id), int(self.marks(avatar_id, session_id).get("noted_through") or 0))
         # Assistant wording may repeat a guess or generated reflection. Only
         # original user words become new evidence in the factual notebook.
         scanned = ds.get_messages_after(session_id, noted)
@@ -490,36 +528,39 @@ class NotesService:
             notes = new
             noted = group[-1].id
             # UTC with its offset, so the page can say how long ago it was whatever the time zone
-            self.store.update_state(avatar_id, noted_through=noted, updated_at=datetime.now(UTC).isoformat(timespec="seconds"),
-                                    failures=0, last_error="", blocked_until_users=0, source_session_id=session_id,
-                                    source_through=noted, source_after=floor(ds, avatar_id), source_kind='conversation',
-                                    new_evidence_roles=['user'],
-                                    includes_user_edits=includes_user_edits, includes_legacy_notes=includes_legacy_notes)
+            self._mark(avatar_id, session_id, {"noted_through": noted, "blocked_until_users": 0},
+                       updated_at=datetime.now(UTC).isoformat(timespec="seconds"),
+                       failures=0, last_error="", source_session_id=session_id,
+                       source_through=noted, source_after=floor(ds, avatar_id), source_kind='conversation',
+                       new_evidence_roles=['user'],
+                       includes_user_edits=includes_user_edits, includes_legacy_notes=includes_legacy_notes)
 
         if scanned:
             # Scanner progress can pass excluded assistant rows; provenance
             # through the last user source above still describes actual input.
-            self.store.update_state(avatar_id, noted_through=scanned[-1].id)
+            self._mark(avatar_id, session_id, {"noted_through": scanned[-1].id})
         if trim:
-            everything = ds.get_messages_after(session_id, int(self.store.state(avatar_id).get("compacted_through") or 0))
+            marks = self.marks(avatar_id, session_id)
+            everything = ds.get_messages_after(session_id, int(marks.get("compacted_through") or 0))
             keep = cfg["keep_recent"]
             if len(everything) > keep:
                 cutoff = everything[-keep - 1].id
                 # only messages the notes have seen are left out of her prompt
-                cutoff = min(cutoff, int(self.store.state(avatar_id).get("noted_through") or 0))
-                self.store.update_state(avatar_id, compacted_through=cutoff)
+                cutoff = min(cutoff, int(marks.get("noted_through") or 0))
+                self._mark(avatar_id, session_id, {"compacted_through": cutoff})
         return {"ok": True, "chunks": len(chunks)}
 
     def status(self, avatar_id, session_id=None) -> dict:
         state = self.store.state(avatar_id)
+        marks = self.marks(avatar_id, session_id) if session_id else state
         notes = self.store.read(avatar_id)
         ds = self._ds()
         return {
             "busy": self.busy(avatar_id), "updated_at": state.get("updated_at") or "", "failures": int(state.get("failures") or 0),
             "last_error": state.get("last_error") or "",
             "words": {k: len(v.split()) for k, v in notes.items()},
-            "waiting": ds.count_user_messages(session_id, int(state.get("noted_through") or 0)) if session_id else 0,
-            "compacted_through": int(state.get("compacted_through") or 0),
+            "waiting": ds.count_user_messages(session_id, int(marks.get("noted_through") or 0)) if session_id else 0,
+            "compacted_through": int(marks.get("compacted_through") or 0),
             "sources": {k: state.get(k) for k in ('source_kind', 'source_session_id', 'source_after', 'source_through', 'includes_user_edits', 'includes_legacy_notes')},
         }
 

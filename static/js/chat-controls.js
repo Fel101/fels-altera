@@ -333,6 +333,7 @@ window.ChatControls = (() => {
                 record.content = typeof result.content === 'string' ? result.content : version.content;
                 const content = element.querySelector('.message-content');
                 if (content) content.innerHTML = formatMessage(record.content);
+                setHelpCard(element, result.help);
                 all = (await request(`/api/messages/${record.id}/versions`, {headers: {'Accept': 'application/json'}})).versions;
                 if (!owner.active || !matches(origin)) return;
                 draw();
@@ -361,7 +362,7 @@ window.ChatControls = (() => {
             (payload.dataset_epoch && payload.dataset_epoch !== context().dataset_epoch)) return;
         if (element && payload.operation === 'regenerate') {
             const old = document.querySelector(`.message[data-message-id="${event.message_id}"]`);
-            if (old && old !== element) old.replaceWith(element);
+            if (old && old !== element) replaceReply(old, element);
             // Remove earlier stopped/failed drafts for this question once a replacement is safely stored.
             document.querySelectorAll('.message[data-request-id]').forEach(draft => {
                 if (draft !== element && draft.dataset.retryMessageId === String(event.user_message_id)) draft.remove();

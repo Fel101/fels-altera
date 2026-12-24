@@ -78,6 +78,28 @@ entries using regular expressions are skipped. When you preview or import an emb
 Voice Lab on this PC. A cloned recording requires permission confirmation before import.
 [Using character cards](CHARACTERS.md)
 
+## When someone may want to die
+
+In every chat outside Kids mode, a message that says the person wants to die or hurt themselves gets a help card under
+it. The card shows helpline numbers for the US, Canada, the UK and Ireland, and a link to
+[findahelpline.com](https://findahelpline.com) for other countries. It appears before the model answers, so it is
+there even when the model server is not. When someone only hints at it and the companion asks whether they are
+thinking about ending their life, the card comes under that reply. It comes back at most once an hour in a chat. The
+link opens only when it is clicked.
+
+The companion still gets the message and answers it. For the next few messages its instructions say to take this
+seriously, ask directly, leave out jokes and flirting, and never describe ways to do it. The same goes for the answer
+to the companion's own question, and a plain "yes" to it counts as saying so. Web search is not offered for messages
+like these. If the content checks above refuse such a message or its reply, the person is told where to find help and
+does not get the usual refusal.
+
+Limits: the card depends on word lists (`core/crisis.py`): one for what the person says and one for the companion's
+question. They know common ways to say it in English. On sentences it had not been written for, the first recognised
+about four in ten: plain statements mostly, hints rarely. It can also show the card for a turn of phrase. For hints,
+every companion's instructions say to notice them, ask directly and give the same helplines. How well that works
+depends on the model you use: it can ignore or misread the instructions. Altera does not contact anyone and is not a
+crisis service. Altera saves no record of which messages had a card: it works that out from the chat each time.
+
 ## Kids mode
 
 The server limits a Kids browser session to pals in Kids mode and the pages and actions that view needs.
@@ -85,14 +107,24 @@ The session keeps its own open pal. A parent PIN is stored as a salted scrypt ha
 and logs. Five incorrect entries start a shared wait, which increases up to five minutes. Browsers without a verified
 PIN remain locked when state cannot be read. The Kids view leaves out pals whose status it cannot confirm.
 
-A restricted message receives a fixed answer and stays out of model requests for chat or mood analysis.
-It remains in the chat, and the saved text is excluded from automatic memories. Altera buffers the pal's complete
-reply and checks it before displaying or speaking it. A rejected reply is replaced, and the blocked text is never
-saved as the answer. Web tools, check-ins, new chat pictures and flirty portrait expressions are unavailable
-in Kids mode. Existing pictures stay in history until removed. Kids mode and the separate 18+ add-on prevent
-each other's activation.
+A restricted message receives a fixed answer and stays out of model requests: for the reply, for later replies as chat
+history, and for mood analysis, notes, memories and reflection. In later history a short note takes its place. The
+message remains in the chat. When it is deleted or edited, what the model recognised in it is forgotten too.
+Statements about being hurt or wanting to die have their own answers, which come before every other check: such a
+message is answered and saved even when its words are ones Altera otherwise refuses. Those refused words stay away
+from the model after Kids mode is turned off for the pal. Its other earlier messages can then be sent as history.
+Altera buffers the pal's complete reply and checks it before displaying or speaking it. A rejected reply is replaced,
+and the blocked text is never saved as the answer. Web tools, check-ins, new chat pictures and flirty portrait
+expressions are unavailable in Kids mode. Existing pictures stay in history until removed. Kids mode and the separate
+18+ add-on prevent each other's activation.
 
-The topic checks use word lists, and the model can get things wrong. Anyone who knows the PIN or can edit Altera's
+The topic checks use word lists, and the model can get things wrong. On sentences about being hurt or
+wanting to die that the lists had not been written for, they caught a little over half. So the chat model reads
+what the lists let through, and answers with one word: self-harm, hurt or none. For the first two the child gets the same
+fixed reply, the pal is not asked, and the message stays out of later requests like the others. If the model server
+cannot be reached, the reply fails too. If the server refuses the question or answers something else, the message goes on
+to the pal, whose instructions say what to do. How reliable the check is depends on the model you use. Altera does not
+notify anyone. Anyone who knows the PIN or can edit Altera's
 files can unlock the app. Backups carry the lock settings too. Use adult supervision.
 [Set up and use Kids mode](KIDS_MODE.md)
 

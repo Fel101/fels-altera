@@ -29,7 +29,7 @@ Prefer durable requests:
 
 `POST /api/chat/stream` returns `text/event-stream`, with each JSON object in a `data:` record separated by a blank line. IDs must be 8–100 letters, digits, underscores or hyphens. Reuse exactly the same ID/input after a transport failure. Different input with the same ID, a retired ID or concurrent work for that session is rejected. Omitting `session_id` creates a session. A first meeting can use `greet: true` with an empty companion conversation instead of user text.
 
-The durable stream begins with `{status: "accepted", request_id, session_id}`. Response chunks use `{response: "text"}`; optional records include `photo`, `status: "audio"` with `audio_url`/`seq`, notes state and typing/looking status. The terminal outcome is `saved`, `failed` or `interrupted`; only `saved` confirms the persisted assistant ID. A reply that comes back with no visible text is asked for once more before anything is shown; when it is empty again the turn fails with `error` saying so (the user's message stays saved). Do not infer success from partial text or socket closure. `GET /api/chat/requests/<request_id>` retrieves durable state and retained partial text without exposing the internal fingerprint/process identity.
+The durable stream begins with `{status: "accepted", request_id, session_id}`. Response chunks use `{response: "text"}`; optional records include `help` (a help card, `{text, numbers, url, link, note}`: before any text when the person says they want to die, after the text when the companion asks whether they do), `photo`, `status: "audio"` with `audio_url`/`seq`, notes state and typing/looking status. The terminal outcome is `saved`, `failed` or `interrupted`; only `saved` confirms the persisted assistant ID. A reply that comes back with no visible text is asked for once more before anything is shown; when it is empty again the turn fails with `error` saying so (the user's message stays saved). Do not infer success from partial text or socket closure. `GET /api/chat/requests/<request_id>` retrieves durable state and retained partial text without exposing the internal fingerprint/process identity.
 
 A model completion with no visible reply fails instead of saving an empty assistant message. A provider's separate reasoning field is not treated as a visible answer. The user's message remains available for retry; a failed regeneration also retains the previous answer. A successfully created picture-only reply is valid.
 
@@ -41,7 +41,7 @@ A local LM Studio or Ollama reply waiting for the suite GPU lock emits `{status:
 | --- | --- |
 | Stop | `POST /api/chat/requests/<request_id>/stop`; retains partial text |
 | Regenerate/retry | `POST /api/chat/regenerate` with `session_id`, optional `message_id` and a fresh stable `request_id`; returns durable SSE |
-| Read conversation | `GET /api/messages/<session_id>`; confirmed messages plus failed/stopped draft records, with `reply_state`, and `versions`/`other_versions` (how many answers the message has) |
+| Read conversation | `GET /api/messages/<session_id>`; confirmed messages plus failed/stopped draft records, with `reply_state`, and `versions`/`other_versions` (how many answers the message has); a message with a help card also has `help` |
 | Read one message | `GET /api/messages/item/<message_id>` |
 | Read the earlier answers | `GET /api/messages/<message_id>/versions`; `[{version_id, content, current}]`, oldest first |
 | Show an earlier answer | `POST /api/messages/<message_id>/versions/<version_id>` with `session_id` (and optionally `expected_content`, `avatar_id`, `dataset_epoch`); the chosen text becomes the message's content and the one it held is kept. The message keeps its id, so memories, voice notes and the reply ledger stay attached. Marks companion knowledge for review/rebuild, like a regeneration |
@@ -290,8 +290,8 @@ Source: [`engagement.py`](../core/routes/engagement.py).
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `POST` | `/api/mood` | Detect mood from a message. |
-| `GET` | `/api/mood/trend` | Get mood trend over the last N days (Phase 4). |
-| `GET` | `/api/mood/history` | Get recent emotional history (Phase 4). |
+| `GET` | `/api/mood/trend` | Mood trend over the last `days` (7), from the moods saved with your messages. |
+| `GET` | `/api/mood/history` | The latest moods saved with your messages, newest first (`limit`, 30), with older profile entries. |
 | `GET` | `/api/voice/status` | Read voice availability/state, including pending shutdown, without queueing startup. Private voice processing remains gated. |
 | `POST` | `/api/voice/toggle` | Toggle voice playback on/off for the current user. |
 | `POST` | `/api/voice/tts` | Generate speech for given text. |

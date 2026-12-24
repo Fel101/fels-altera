@@ -29,6 +29,14 @@ Anyone who knows the PIN or can edit Altera's files can unlock the app. Keep the
 - Altera asks the model to use simple words and child-friendly topics.
 - Messages about self-harm, sexual content, romance aimed at the pal, drugs, alcohol, smoking, violence, gambling
   or personal details may get a fixed reply. Altera checks the pal's answer before showing or speaking it.
+- A child who says that someone hurts or touches them, or that they want to die, gets a reply that says where to find
+  help. It tells them it isn't their fault and to tell a grown-up who is not the person doing it.
+- **Altera does not alert you** when that happens. The message and the reply stay in the chat, so read your child's
+  chats now and then. The checks know common wordings and miss others.
+- What the word lists let through is first read by your chat model, which is asked only whether the child may be hurt or
+  want to die. This is one more question for each message, so replies start later, most of all with a model that thinks
+  before it answers. How well it works depends on the model: a very small one may miss things or see them where they
+  aren't.
 - Web search, check-ins, new chat pictures and the flirty living-portrait expression are off. Existing pictures
   remain in chat history until removed. A pal can still have a [portrait](PORTRAITS.md).
 - Memory, Notes and Story stay off by default. A parent can review those switches in the pal's settings.

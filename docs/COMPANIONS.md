@@ -44,7 +44,8 @@ memories are based on your saved messages. If the model is unavailable, entries 
 a simpler check. [Remember, correct and forget](MEMORY_CONTROLS.md)
 
 When a chat gets too long for the model, Altera updates the notes and sends those with a shorter stretch of recent
-messages. Your complete conversation stays visible. If the notes update fails, Altera retries after a few more messages.
+messages. This happens for each chat on its own, so another chat with the same companion keeps its messages.
+Your complete conversation stays visible. If the notes update fails, Altera retries after a few more messages.
 [How notebook updates work](ARCHITECTURE.md)
 
 ## Saved pictures and reuse

@@ -562,8 +562,8 @@
 .discreet .mood-badge,
 .discreet .portrait-bio,
 .discreet .trait-chips { visibility: hidden; }
-.discreet .message-content { filter: blur(6px); transition: filter 0.2s ease; }
-.discreet .message:hover .message-content { filter: none; }
+.discreet .message-content, .discreet .help-card { filter: blur(6px); transition: filter 0.2s ease; }
+.discreet .message:hover .message-content, .discreet .help-card:hover, .discreet .help-card:focus-within { filter: none; }
 
 /* her picture, full size */
 .portrait-view {

@@ -1495,7 +1495,50 @@ function createMessageHTML(msg) {
                 ${msg.error ? `<div class="reply-notice" role="status">${escapeHtml(msg.error)}</div>` : ''}
             </div>
         </div>
+        ${msg.help ? `<div class="help-card" role="note">${helpCardHTML(msg.help)}</div>` : ''}
     `;
+}
+
+// The help card under a message (core/crisis.py decides which messages have one, and what it says).
+function helpCardHTML(help) {
+    const link = /^https:\/\/[a-z0-9.\/-]+$/i.test(help.url || '')
+        ? `<a href="${help.url}" target="_blank" rel="noreferrer">${escapeHtml(help.link)}</a>` : '';
+    return `<p>${escapeHtml(help.text)}</p><p>${escapeHtml(help.numbers)}</p>${link}<p class="help-card-note">${escapeHtml(help.note)}</p>`;
+}
+
+function newHelpCard(help) {
+    const card = document.createElement('div');
+    card.className = 'help-card';
+    card.setAttribute('role', 'note');
+    card.innerHTML = helpCardHTML(help);
+    return card;
+}
+
+function helpCardAfter(message) {
+    const next = message.nextElementSibling;
+    return next && next.matches('.help-card') ? next : null;
+}
+
+// Under the message that was just sent, or under the reply that asks about it.
+function showHelpCard(help, underReply = false) {
+    const message = underReply ? document.getElementById('streamingMsg')
+        : [...document.getElementById('messagesContainer').querySelectorAll('.message.user')].pop();
+    if (!message || helpCardAfter(message)) return;      // a resumed reply sends it again
+    message.after(newHelpCard(help));
+    scrollToBottom();
+}
+
+function setHelpCard(message, help) {
+    helpCardAfter(message)?.remove();
+    if (help) message.after(newHelpCard(help));
+}
+
+// A reply that was written again takes the place of the old one: each has its own card, or none.
+function replaceReply(old, element) {
+    const card = helpCardAfter(element);
+    helpCardAfter(old)?.remove();
+    old.replaceWith(element);
+    if (card) element.after(card);
 }
 
 function formatMessage(text) {
@@ -1857,6 +1900,8 @@ async function readChatStream(payload, hooks, replaying, turn) {
             showVoiceNotice(data.message);
         } else if (data.status === 'notes') {
             if (typeof watchNotes === 'function') watchNotes();
+        } else if (data.help) {
+            showHelpCard(data.help, Boolean(fullResponse));
         } else if (data.photo) {
             if (typeof attachPhotoCard === 'function') attachPhotoCard(data.photo);
         } else if (data.error) {

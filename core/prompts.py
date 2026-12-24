@@ -7,6 +7,7 @@ PromptBuilder composes sections in order to build the full system prompt for a c
 This replaces altera.py's inline string concatenation with a deep, modular interface.
 """
 import logging
+from datetime import datetime
 
 LOGGER = logging.getLogger(__name__)
 
@@ -198,6 +199,15 @@ class RulesSection:
 """ + "\n".join("- " + b for b in self.personality["boundaries"])
 
 
+def _day(said: str) -> str:
+    """The date here of a UTC time. Windows cannot convert one before 1970, which an imported chat can have."""
+    moment = datetime.fromisoformat(said)
+    try:
+        return str(moment.astimezone().date())
+    except (OSError, OverflowError, ValueError):
+        return str(moment.date())
+
+
 class MemorySection:
     """Formats retrieved memories for injection into the system prompt."""
 
@@ -206,12 +216,18 @@ class MemorySection:
             return ""
 
         lines = ["\n## Memories You Have About This Person"]
+        # A fact and the one that replaced it are both kept (core/memory.py), so say which is newer
+        if any(mem.get("said_at") for mem in memories):
+            lines.append("Oldest first. When two disagree, the later one is how things are now.")
+            memories = sorted(memories, key=lambda mem: mem.get("said_at") or "")
         for i, mem in enumerate(memories, 1):
             content = mem.get("content", "")
             metadata = mem.get("metadata") or {}
             memory_type = metadata.get("type", "fact")
             confidence = metadata.get("confidence", "?")
-            lines.append(f"{i}. [{memory_type}] ({confidence}) {content}")
+            said = mem.get("said_at")
+            when = f" (as of {_day(said)})" if said else ""
+            lines.append(f"{i}. [{memory_type}] ({confidence}) {content}{when}")
         return "\n".join(lines)
 
 
@@ -397,7 +413,7 @@ class PromptBuilder:
         adult_state = getattr(context, "adult", None) or {}
         persona = self._persona_section.build(avatar, getattr(context, "self_view", "") or "")
         rules = self._rules_section.build()
-        from core import kids
+        from core import crisis, kids
         kids_on = kids.is_on(avatar)
 
         # Compose in order — each section only contributes if it has content
@@ -407,6 +423,8 @@ class PromptBuilder:
             parts.insert(1, lore)                       # a character's lorebook entries, right after who they are
         if kids_on:
             parts.append(kids.RULES)
+        else:
+            parts[-1] += crisis.ALWAYS              # one more line under Boundaries
         from core.expression import prompt_section
         expression_text = prompt_section(getattr(context, 'expression', None))
         if expression_text:

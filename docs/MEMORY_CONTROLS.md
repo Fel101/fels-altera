@@ -6,6 +6,8 @@ Open **Memory** from chat and choose a companion. The page shows only that compa
 - **Sources** shows the original message and says whether it changed or is missing.
 - Automatic memories come from your saved messages, usually after four new messages. Replies, imagined scenes and
   roleplay are left out. If the chat model is unavailable, entries made with a simpler check are marked **phrase fallback**.
+- When something changes ("Likes coffee", later "No longer likes coffee"), Altera keeps both memories. Your companion
+  sees when you said each one and goes by the later one. Use **Forget** if you don't want the old one kept.
 - **Correct** lets you replace a fact. Altera marks the new version as your correction.
 - **Forget** removes the chosen memory. **Forget all memories for this companion** affects only the selected companion.
 

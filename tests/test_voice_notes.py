@@ -707,3 +707,22 @@ def test_clear_message_removes_linked_audio_and_transcript_with_retryable_storag
     v.service.invalidate_owner(v.owner)
     v.service.invalidate_session(v.sid)
     assert v.service._raw(item['note_id'])['error_stage'] == 'deleted'
+
+
+def test_a_child_can_tell_about_being_hurt_in_a_voice_note(voices):
+    """The words trip safety.blocks_message(), which refuses them in any other chat."""
+    from core import companions, kids, pals, safety
+    v, text = voices, "he said I'm a naughty little girl and touched me"
+    assert safety.blocks_message(text)
+
+    def send():
+        item = v.service.transcribe(upload(v)['note_id'], v.epoch)
+        item = v.service.edit(item['note_id'], v.epoch, text, item['revision'])
+        v.service.review(item['note_id'], v.epoch, item['revision'])
+        return v.service.prepare_send(item['note_id'], v.sid, v.epoch, item['revision'])
+    with pytest.raises(VoiceNoteError, match='cannot be sent'):
+        send()
+    kids.enable(True)
+    pal = pals.create(v.world.avatars, 'Pip', 'sunny', '', engine='kokoro', kids=True)
+    v.sid = companions.open_companion(pal['id'])['session_id']
+    assert send()['message'] == text

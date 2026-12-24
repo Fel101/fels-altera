@@ -480,3 +480,49 @@ def test_a_chat_edited_during_rebuild_stays_paused(knowledge_world, monkeypatch)
     assert dirty(w.ds, w.a)
     state = w.service.inventory(w.a)['rebuild']
     assert state['state'] == 'changed' and 'Rebuild again' in state['error']
+
+
+def test_recalled_memories_say_when_and_the_newest_comes_last(knowledge_world):
+    """A fact and the one that replaced it are both kept, so the model has to be told which is newer."""
+    w = knowledge_world
+
+    def said(text, when):
+        mid = w.ds.save_message(w.a_sid, 'user', text)
+        conn = w.ds._connect()
+        with conn:
+            conn.execute('UPDATE messages SET timestamp=? WHERE id=?', (when, mid))
+        conn.close()
+        return reference(w.ds.get_message(mid))
+
+    def prompt():
+        return w.engine.prompt_builder._memory_section.build(w.manager.get_relevant_memories('likes coffee', avatar_id=w.a))
+
+    first = said('I like coffee', '2026-01-10 12:00:00')
+    later = said('I no longer like coffee', '2026-03-10 12:00:00')
+    # Stored the other way round, as a rebuild can: what counts is when the person said it.
+    w.manager.store.add_memory('No longer likes coffee', avatar_id=w.a, user_context='auto_extracted', source_refs=[later])
+    liked = w.manager.store.add_memory('Likes coffee', avatar_id=w.a, user_context='auto_extracted', source_refs=[first])
+    lines = [line for line in prompt().splitlines() if 'coffee' in line]
+    assert ['No longer' in line for line in lines] == [False, True]
+    assert '2026-01-10' in lines[0] and '2026-03-10' in lines[1]
+    assert 'the later one' in prompt()
+
+    from core.knowledge import attach_sources              # said once more: now this is the newest
+    attach_sources(w.manager.store, liked, [said('I like coffee again', '2026-06-10 12:00:00')])
+    lines = [line for line in prompt().splitlines() if 'coffee' in line]
+    assert ['No longer' in line for line in lines] == [True, False] and '2026-06-10' in lines[1]
+
+
+def test_a_memory_you_added_is_dated_by_when_you_added_or_corrected_it(knowledge_world):
+    w = knowledge_world
+    w.service.remember(w.a, 'Likes tea')
+    found, = w.manager.get_relevant_memories('likes tea', avatar_id=w.a)
+    from datetime import datetime
+    assert abs((datetime.now().astimezone() - datetime.fromisoformat(found['said_at'])).total_seconds()) < 60
+
+
+@pytest.mark.parametrize('said_at, day', [('1969-06-01T12:00:00+00:00', '1969-06-01'), ('0001-01-01T00:00:00+00:00', '0001-01-01')])
+def test_a_memory_from_before_1970_does_not_stop_the_reply(said_at, day):
+    """An imported chat can have such a date, and Windows cannot turn it into local time."""
+    from core.prompts import MemorySection
+    assert day in MemorySection().build([{'content': 'Likes tea', 'said_at': said_at}])

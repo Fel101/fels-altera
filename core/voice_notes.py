@@ -534,7 +534,7 @@ class VoiceNoteService:
             return self._public(self._raw(note_id))
 
     def prepare_send(self, note_id, session_id, epoch, reviewed_revision):
-        from core import safety
+        from core import crisis, kids, safety
         if type(session_id) is not int or session_id <= 0:
             raise VoiceNoteError('session_id must be a positive integer.', 400)
         with self.lock:
@@ -544,8 +544,9 @@ class VoiceNoteService:
             if (type(reviewed_revision) is not int or row['reviewed_revision'] != reviewed_revision or
                     row['revision'] != reviewed_revision or (row['status'] not in {'ready', 'sending', 'sent'} and not replay_failed)):
                 raise VoiceNoteError('Review the current transcript before sending it.')
-            if safety.blocks_message(row['transcript']):
-                raise VoiceNoteError('That transcript cannot be sent.', 422)
+            if safety.blocks_message(row['transcript']) and not kids.needs_care(session_id, row['transcript']):
+                raise VoiceNoteError(crisis.INSTEAD_OF_REFUSAL if crisis.mentioned(row['transcript']) else
+                                     'That transcript cannot be sent.', 422)
             if row['status'] == 'ready':
                 self._update(note_id, status='sending', process_id=PROCESS_ID, error='', error_stage='')
             return {'voice_note_id': note_id, 'request_id': row['request_id'], 'session_id': row['session_id'],

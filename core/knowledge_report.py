@@ -8,6 +8,7 @@ import json
 import math
 
 from core import safety
+from core.emotion import current_mood
 from core.knowledge import dirty, floor, reference, references, source_status
 from core.notes import settings
 
@@ -111,8 +112,6 @@ def _conversations(service, owner, boundary):
     """Bounded candidates, before token budgeting, photo expansion or regeneration."""
     from core.knowledge import prompt_messages
     cfg = settings(service.notes.config if service.notes else {})
-    state = service.notes.store.state(owner) if owner and service.notes else {}
-    compacted = int(state.get('compacted_through') or 0)
     result = []
     for session in sorted(service.ds.list_sessions(archived=None), key=lambda s: s.id):
         if (session.avatar_id or '') != owner:
@@ -122,19 +121,19 @@ def _conversations(service, owner, boundary):
             # Use the runtime policy, including any session-specific compaction rules.
             runtime_after = service.notes.history_after(owner, session.id)
         after = max(boundary, runtime_after)
+        marks = service.notes.marks(owner, session.id) if owner and service.notes else {}
         records = (service.ds.get_messages_after(session.id, runtime_after) if runtime_after else
                    service.ds.get_messages(session.id, limit=cfg['history_messages']))
         messages = prompt_messages(service.ds, session.id, records, snapshot=True)[-cfg['history_messages']:]
         candidates = [{'message_id': m.id, 'session_id': session.id, 'role': m.role,
                        'content': m.content, 'sha256': reference(m)['sha256']} for m in messages]
         mood_records = prompt_messages(service.ds, session.id, service.ds.get_messages(session.id, limit=20), snapshot=True)
-        moods = [m for m in mood_records if m.role == 'user' and isinstance(m.mood, dict) and m.mood.get('primary_emotion')]
-        # EmotionSection uses only the most recent label, after computing its last-five window.
-        mood = ({'content': str(moods[-1].mood['primary_emotion']), 'origin': 'inferred_mood',
-                 'source': {**reference(moods[-1]), 'role': 'user', 'content': moods[-1].content}, 'retrieval': 'current_session'}
-                if owner and moods else None)
+        current = current_mood(mood_records)
+        mood = ({'content': current[1], 'origin': 'inferred_mood',
+                 'source': {**reference(current[0]), 'role': 'user', 'content': current[0].content}, 'retrieval': 'current_session'}
+                if current else None)
         result.append({'session_id': session.id, 'archived': session.archived, 'history_after': after,
-                       'recall_after': boundary, 'compacted_through': compacted if owner else 0,
+                       'recall_after': boundary, 'compacted_through': int(marks.get('compacted_through') or 0),
                        'candidate_limit': cfg['history_messages'], 'history_candidates': candidates, 'mood_context': mood})
     return result
 

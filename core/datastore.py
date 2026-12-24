@@ -86,6 +86,18 @@ class ProfileKeys:
 # DataStore (the main deep interface — owns all SQLite access)
 # ============================================================
 
+# The emotion's name in a message's saved mood, which is JSON (core.emotion.mood_label, for SQL)
+MOOD_LABEL_SQL = ("(CASE WHEN json_valid(mood) THEN COALESCE(json_extract(mood, '$.primary_emotion'), "
+                  "json_extract(mood, '$.emotion')) ELSE mood END)")
+
+
+def _json_or_none(value):
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        return None
+
+
 class DataStore:
     """Owns all SQLite data persistence for Altera.
 
@@ -470,6 +482,7 @@ class DataStore:
             conn.execute("DELETE FROM chat_turns WHERE session_id=?", (session_id,))
             self._invalidate_session_knowledge(conn, session_id)
             conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+            self._forget_recognised(conn)
             conn.execute("DELETE FROM session_imports WHERE session_id = ?", (session_id,))
             conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
             conn.commit()
@@ -893,6 +906,17 @@ class DataStore:
             conn.execute("INSERT INTO user_profile(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP",
                          ('knowledge_dirty_owner:' + (owner[0] or '@default'), json.dumps({'pending': True})))
 
+    @staticmethod
+    def _forget_recognised(conn):
+        """What kids mode recognised in a message (core.kids.remember) goes when the message is deleted or edited."""
+        from core.kids import RECOGNISED_KEY, recognised_in
+        row = conn.execute("SELECT value FROM user_profile WHERE key=?", (RECOGNISED_KEY,)).fetchone()
+        known = (_json_or_none(row[0]) if row else None) or {}
+        texts = {key: conn.execute("SELECT content FROM messages WHERE id=?", (int(key),)).fetchone() for key in known}
+        kept = {key: entry for key, entry in known.items() if texts[key] and recognised_in(texts[key][0], entry)}
+        if kept != known:
+            conn.execute("UPDATE user_profile SET value=?,updated_at=CURRENT_TIMESTAMP WHERE key=?", (json.dumps(kept), RECOGNISED_KEY))
+
     def change_message(self, message_id, session_id, content=None, delete=False, *, expected_content=None,
                        dataset_epoch=None, expected_owner=None):
         from core.turns import get_turn_service
@@ -955,6 +979,7 @@ class DataStore:
                     conn.execute("DELETE FROM message_version_current WHERE message_id=?", (message_id,))
                     conn.execute("DELETE FROM message_versions WHERE message_id=?", (message_id,))
                     conn.execute("UPDATE messages SET content=?,mood=NULL WHERE id=?", (content, message_id))
+                self._forget_recognised(conn)
                 conn.execute("UPDATE sessions SET updated_at=CURRENT_TIMESTAMP WHERE id=?", (session_id,))
                 self._invalidate_session_knowledge(conn, session_id)
         finally:
@@ -1287,6 +1312,7 @@ class DataStore:
             conn.execute("DELETE FROM message_version_current WHERE message_id IN (SELECT id FROM messages WHERE session_id = ?)", (session_id,))
             conn.execute("DELETE FROM message_versions WHERE message_id IN (SELECT id FROM messages WHERE session_id = ?)", (session_id,))
             conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+            self._forget_recognised(conn)
             conn.commit()
         finally:
             conn.close()
@@ -1310,6 +1336,7 @@ class DataStore:
                 "DELETE FROM messages WHERE session_id = ? AND id > ?",
                 (session_id, message_id)
             )
+            self._forget_recognised(conn)
             conn.commit()
         finally:
             conn.close()
@@ -1457,6 +1484,7 @@ class DataStore:
             conn.execute("DELETE FROM message_version_current")
             conn.execute("DELETE FROM message_versions")
             conn.execute("DELETE FROM messages")
+            self._forget_recognised(conn)
             conn.commit()
         finally:
             conn.close()
@@ -1521,36 +1549,28 @@ class DataStore:
     # Message Mood Updates
     # ----------------------------------------------------------
 
-    def update_message_mood(self, session_id: int, role: str, mood_data: dict) -> bool:
-        """Update the mood field on the most recent message for a session/role.
-
-        Args:
-            session_id: The session to look in.
-            role: 'user' or 'assistant'.
-            mood_data: Dict of emotion data (will be JSON-encoded).
-
-        Returns:
-            True if a message was found and updated, False otherwise.
-        """
+    def update_message_mood(self, message_id: int, content: str, mood_data: dict) -> bool:
+        """Save the mood read from a message, if the message still says `content`. True when it was saved."""
         conn = self._connect()
         try:
-            cursor = conn.execute(
-                "SELECT id FROM messages WHERE session_id = ? AND role = ? ORDER BY id DESC LIMIT 1",
-                (session_id, role)
-            )
-            row = cursor.fetchone()
-
-            if row:
-                msg_id = row[0]
-                conn.execute(
-                    "UPDATE messages SET mood = ? WHERE id = ?",
-                    (json.dumps(mood_data), msg_id)
-                )
-                conn.commit()
-                return True
-            return False
+            with conn:
+                return conn.execute("UPDATE messages SET mood = ? WHERE id = ? AND content = ?",
+                                    (json.dumps(mood_data), message_id, content)).rowcount == 1
         finally:
             conn.close()
+
+    def get_messages_with_mood(self, limit: int = 30, session_id: int | None = None) -> list[MessageRecord]:
+        """The person's messages with a saved mood, newest first, in every chat or in one."""
+        conn = self._connect()
+        try:
+            rows = conn.execute(f"SELECT * FROM messages WHERE role = 'user' AND {MOOD_LABEL_SQL} IS NOT NULL "
+                                "AND (? IS NULL OR session_id = ?) ORDER BY id DESC LIMIT ?",
+                                (session_id, session_id, limit)).fetchall()
+        finally:
+            conn.close()
+        records = [MessageRecord(id=row["id"], session_id=row["session_id"], role=row["role"], content=row["content"],
+                                 mood=_json_or_none(row["mood"]), timestamp=row["timestamp"] or "") for row in rows]
+        return [record for record in records if isinstance(record.mood, dict)]
 
     # ----------------------------------------------------------
     # FTS5 Search Management
@@ -1630,7 +1650,8 @@ class DataStore:
 
         conn = self._connect()
         try:
-            sql = f"SELECT rowid, content, session_id, role, mood, timestamp FROM {fts_table_name} WHERE {fts_table_name} MATCH ?"
+            sql = (f"SELECT rowid, content, session_id, role, {MOOD_LABEL_SQL} AS mood, timestamp FROM {fts_table_name} "
+                   f"WHERE {fts_table_name} MATCH ?")
             params = [fts_query]
 
             # Build regular query for filters (FTS5 doesn't support all WHERE clauses well)
@@ -1642,7 +1663,7 @@ class DataStore:
                 filter_params.append(session_id)
 
             if mood:
-                where_clauses.append("mood = ?")
+                where_clauses.append(f"{MOOD_LABEL_SQL} = ?")
                 filter_params.append(mood)
 
             if role:
@@ -1693,7 +1714,8 @@ class DataStore:
         conn = self._connect()
         try:
             cursor = conn.execute(
-                "SELECT rowid, content, session_id, role, mood, timestamp FROM messages WHERE mood = ? ORDER BY timestamp DESC LIMIT ?",
+                f"SELECT rowid, content, session_id, role, {MOOD_LABEL_SQL} AS mood, timestamp FROM messages "
+                f"WHERE {MOOD_LABEL_SQL} = ? ORDER BY timestamp DESC LIMIT ?",
                 (mood, limit)
             )
             return [dict(row) for row in cursor.fetchall()]
@@ -1744,9 +1766,10 @@ class DataStore:
             # Count by mood
             moods = {}
             for row in conn.execute(
-                "SELECT mood, COUNT(*) as count FROM messages WHERE mood IS NOT NULL GROUP BY mood"
+                f"SELECT {MOOD_LABEL_SQL} AS label, COUNT(*) as count FROM messages WHERE mood IS NOT NULL GROUP BY label"
             ).fetchall():
-                moods[row["mood"]] = row["count"]
+                if row["label"]:
+                    moods[row["label"]] = row["count"]
 
             # Count by role
             roles = {}

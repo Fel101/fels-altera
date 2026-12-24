@@ -380,3 +380,90 @@ def test_a_new_database_reads_a_new_persons_first_messages(tmp_path, monkeypatch
     init_db(path)
     owner = ds.get_session(sid).avatar_id or ''
     assert ds.get_key('memory_scan:' + (owner or '@default')) is None
+
+
+# ------------------------------------------------------------------ a fact that changed
+
+class NearStore(FakeStore):
+    """Everything is close to everything: the real embedding model puts a fact and its opposite at 0.87 to 0.98."""
+
+    def search(self, content, limit=3, avatar_id=None):
+        return [{**row, 'similarity': 0.95} for row in self.rows.values()][:limit]
+
+
+def remember(mw, manager, text, confidence=0.9):
+    """The model wrote `text` as a memory from a new message of the person's; returns that message's id."""
+    message_id = save(mw, text)
+    manager.store_extracted([{'content': text, 'type': 'fact', 'confidence': confidence,
+                              'refs': [reference(mw.world.store.get_message(message_id))]}],
+                            avatar_id=mw.avatar['id'], extracted_by='model')
+    return message_id
+
+
+def near_manager(monkeypatch):
+    """A manager on NearStore; new sources are recorded in the row, as the real store does."""
+    import core.knowledge
+    manager = fake_manager()
+    manager.store = NearStore()
+
+    def attach(store, memory_id, refs):
+        metadata = store.rows[memory_id]['metadata']
+        metadata['source_refs'] = json.dumps(json.loads(metadata['source_refs']) + refs)
+    monkeypatch.setattr(core.knowledge, 'attach_sources', attach)
+    return manager
+
+
+@pytest.mark.parametrize('old, new', [
+    ('Is allergic to peanuts', 'Is not allergic to peanuts'),
+    ('Is not allergic to peanuts', 'Is allergic to peanuts'),
+    ('Likes coffee', 'No longer likes coffee'),
+    ('No longer likes coffee', 'Likes coffee'),
+    ('Used to like coffee', 'Likes coffee'),
+    ('Has a cat that died in May', 'Has a cat'),
+    ('Has a car they sold', 'Has a car'),
+    ("Doesn't eat meat", 'Eats meat'),
+    ('Is dating Alex', 'Broke up with Alex'),
+    ('Is engaged to Sam', 'Is married to Sam'),
+    ('Had a dog', 'Has a dog'),
+    ('Might be allergic to peanuts', 'Is allergic to peanuts'),
+    ('Moved from Denver to Austin', 'Moved from Austin to Denver'),
+    ('Has a sister named Emma', 'Has a sister named Olivia'),
+    ('Has 2 cats', 'Has 3 cats'),
+    ('Likes coffee', 'Likes coffee with oat milk'),
+    ('Has 3 cats and 2 dogs', 'Has 3 dogs'),
+    ('Thinks Sam likes coffee', 'Sam likes coffee'),
+])
+def test_a_fact_that_changed_is_kept_beside_the_old_one(memory_world, monkeypatch, old, new):
+    mw, manager = memory_world, near_manager(monkeypatch)
+    first = remember(mw, manager, old, confidence=0.7)
+    remember(mw, manager, new, confidence=0.95)
+    rows = list(manager.store.rows.values())
+    assert [row['content'] for row in rows] == [old, new]
+    # The new message is not evidence for the old fact
+    assert rows[0]['metadata']['confidence'] == 0.7
+    assert [ref['message_id'] for ref in json.loads(rows[0]['metadata']['source_refs'])] == [first]
+
+
+@pytest.mark.parametrize('old, new', [
+    ('Likes coffee', 'Likes coffee'),
+    ('Likes coffee', 'likes the coffee.'),
+    ('Loves coffee', 'Enjoys coffee'),
+    ('Likes coffee with oat milk', 'Likes coffee'),
+    ('Is not allergic to peanuts', "Isn't allergic to peanuts"),
+    ('Has a dog named Max', 'The user has a dog named Max'),
+])
+def test_the_same_fact_said_again_confirms_the_one_there_is(memory_world, monkeypatch, old, new):
+    mw, manager = memory_world, near_manager(monkeypatch)
+    sources = [remember(mw, manager, old, confidence=0.7), remember(mw, manager, new, confidence=0.95)]
+    row, = manager.store.rows.values()
+    assert row['content'] == old and row['metadata']['confidence'] == 0.95
+    assert [ref['message_id'] for ref in json.loads(row['metadata']['source_refs'])] == sources
+
+
+def test_a_fact_and_its_opposite_are_not_duplicates():
+    def memory_of(n, content):
+        return {'id': n, 'content': content, 'metadata': {'type': 'fact', 'avatar_id': 'a', 'user_context': 'manual'}}
+    dedup = MemoryDeduplicator()
+    assert dedup.find_duplicates([memory_of('1', 'Likes coffee'), memory_of('2', 'No longer likes coffee')]) == []
+    group, = dedup.find_duplicates([memory_of('1', 'Likes coffee'), memory_of('2', 'Likes coffee a lot')])
+    assert {item['id'] for item in group['memories']} == {'1', '2'}

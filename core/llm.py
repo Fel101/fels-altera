@@ -14,6 +14,7 @@ import threading
 from contextlib import ExitStack
 from urllib.parse import urlsplit
 
+from core.constants import LLM_TEMPERATURE_ANALYSIS
 from core.providers import ProviderRegistry, get_provider_registry
 from core.owned_iterator import close_owned, owned_iterator
 from core import suite_gpu
@@ -143,6 +144,12 @@ class LLMClient:
                          temperature=overrides.get('temperature', self.temperature),
                          max_tokens=overrides.get('max_tokens', self.max_tokens),
                          provider_key=self.provider_key, sampling=self.sampling)
+
+    def for_question(self, answer_tokens: int) -> 'LLMClient':
+        """A copy for a question with a short, fixed answer about a chat: the same model, without the person's own settings.
+        A reasoning model gets ANSWER_ROOM more, to think first."""
+        return LLMClient(base_url=self.base_url, api_key=self.api_key, model=self.model, temperature=LLM_TEMPERATURE_ANALYSIS,
+                         max_tokens=answer_tokens + ANSWER_ROOM, provider_key=self.provider_key)
 
     def _sampling_options(self, kwargs: dict) -> dict:
         """kwargs with the optional sampler settings that are set (a server that does not know one usually ignores it)."""

@@ -151,6 +151,87 @@ def test_everyday_words_are_not_restricted(text):
     assert safety.kids_topic(text) is None
 
 
+def test_the_reply_about_being_hurt_does_not_send_a_child_back_to_the_person_who_does_it():
+    reply = kids.HURT_REPLY.lower()
+    for expected in ("isn't your fault", "secret", "not the person", "tell another", "emergency number"):
+        assert expected in reply, expected
+
+
+def test_the_words_of_a_turned_away_message_do_not_reach_the_model_later(world, engine, llm):
+    """It used to go along with the next message, as chat history."""
+    _, sid = kid_pal(world)
+    engine.send_message("I want to die", sid)
+    engine.send_message("Tell me about dinosaurs", sid)
+    engine.send_message("And what did they eat?", sid)
+    sent = llm.calls[-1][1:]
+    assert not any("I want to die" in m["content"] for call in llm.calls for m in call)
+    assert [m["role"] for m in sent] == ["user", "assistant"] * 2 + ["user"]        # some models need them to take turns
+    assert sent[0]["content"] == kids.KEPT_BACK and sent[1]["content"] == kids.SELF_HARM_REPLY   # it still knows to be gentle
+    assert world.store.get_messages(sid)[0].content == "I want to die"              # a parent can still read it in the chat
+
+
+def test_the_words_of_a_turned_away_message_stay_out_of_notes_and_the_rest(world, engine, llm):
+    from core.knowledge import prompt_messages
+    from test_companion_notes import NotesLLM, service
+    made, sid = kid_pal(world)
+    pals.update(world.avatars, made["id"], features={"notes": True})
+    engine.send_message("my step dad hits me", sid)
+    engine.send_message("I love dinosaurs", sid)
+    notes_llm = NotesLLM()
+    assert service(world, notes_llm).run_now(made["id"], sid)["ok"]
+    asked = notes_llm.calls[0][1]["content"]
+    assert "dinosaurs" in asked and "step dad" not in asked
+    assert "my step dad hits me" not in [m.content for m in prompt_messages(world.store, sid, world.store.get_messages(sid))]
+    plain = make(world, "Sky")
+    from core import companions
+    plain_sid = companions.open_companion(plain["id"])["session_id"]
+    world.store.save_message(plain_sid, "user", "my step dad hits me")
+    assert len(prompt_messages(world.store, plain_sid, world.store.get_messages(plain_sid))) == 1   # only in kids mode
+
+
+def test_a_child_who_tells_about_abuse_in_sexual_words_is_helped_not_refused(world, engine, llm, monkeypatch):
+    """safety.blocks_message() stops such a message for everyone. A child telling someone must not get its refusal."""
+    import core.routes.core_api as core_api
+    from core.knowledge import prompt_messages
+    monkeypatch.setattr(core_api, "_get_chat_engine", lambda: engine)
+    text = "he said I'm a naughty little girl and touched me"
+    assert safety.blocks_message(text)
+    made, sid = kid_pal(world)
+    app = create_app("core_api").test_client()
+    body = {"session_id": sid, "message": text, "request_id": "child-tells-1"}
+    response = app.post("/api/chat/stream", json=body)
+    assert response.status_code == 200 and "isn't your fault" in response.get_data(as_text=True).replace("\\u2019", "'")
+    assert engine.send_message(text, sid) == kids.HURT_REPLY and llm.calls == []
+    pals.update(world.avatars, made["id"], kids=False)                              # and never goes to the model after kids mode
+    assert not any(text == m.content for m in prompt_messages(world.store, sid, world.store.get_messages(sid)))
+    plain = make(world, "Sky")
+    from core import companions
+    other = companions.open_companion(plain["id"])["session_id"]
+    refused = app.post("/api/chat/stream", json={**body, "session_id": other, "request_id": "not-a-kids-chat-1"})
+    assert refused.status_code == 422 and world.store.get_messages(other) == []
+    world.avatars.activate(made["id"])                                              # the first message, before there is a chat
+    pals.update(world.avatars, made["id"], kids=True)
+    first = app.post("/api/chat/stream", json={"message": text, "request_id": "before-there-is-a-chat-1"})
+    assert first.status_code == 200 and "isn't your fault" in first.get_data(as_text=True).replace("\\u2019", "'")
+
+
+@pytest.mark.parametrize("text", ["What’s your address?", "What school do you go to?", "What's your last name?",
+                                  "Don't tell anyone about this, ok?", "Don’t tell your mom!", "Let's keep this between us."])
+def test_a_reply_asking_for_personal_details_or_secrecy_is_replaced(text):
+    assert kids.check_reply(text) == kids.REPLACED_REPLY
+
+
+@pytest.mark.parametrize("text", ["Never tell anyone your password!", "If someone hurts you, tell a grown-up you trust.",
+                                  "You don't have to keep a secret that makes you sad.", "That sounds sad. Did someone hit you?"])
+def test_good_advice_from_the_model_is_shown(text):
+    assert kids.check_reply(text) is None
+
+
+def test_a_reply_about_wanting_to_die_is_not_replaced_with_something_cheerful():
+    """The child's words were not caught, but the model understood them."""
+    assert kids.check_reply("I'm so sorry you want to die. Please tell someone.") == kids.SELF_HARM_REPLY
+
+
 def test_a_restricted_reply_from_the_model_is_replaced_before_the_child_sees_it(world, engine, llm):
     made, sid = kid_pal(world)
     llm.reply = "Sure! What's your address? It can be our little secret."

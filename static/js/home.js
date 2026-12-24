@@ -447,11 +447,12 @@
         // ---- kids mode: locked until a grown-up enables it, then a switch per pal --------------------------------------
         const validPin = value => /^[0-9]{4,8}$/.test(typeof value === 'string' ? value : '');
 
+        const readKids = current => ({enabled: current?.enabled === true, enabled_at: current?.enabled_at || null,
+            pin_set: current?.pin_set === true, model_check: current?.model_check !== false, blocked: current?.blocked_reason || ''});
+
         async function kidsState() {
             try {
-                const current = await call('/api/kids');
-                state.kids = {enabled: current?.enabled === true, enabled_at: current?.enabled_at || null,
-                    pin_set: current?.pin_set === true, blocked: current?.blocked_reason || ''};
+                state.kids = readKids(await call('/api/kids'));
             } catch (_) {
                 state.kids = {enabled: false, enabled_at: null, pin_set: false};        // unknown counts as locked
             }
@@ -494,12 +495,14 @@
             $('kidsLock').hidden = !unlocked || !pinSet;
             $('kidsChangePin').hidden = !unlocked || !pinSet;
             $('kidsStatus').textContent = blocked || (unlocked
-                ? (pinSet ? 'Kids mode is set up on this Altera.'
+                ? (pinSet ? `Kids mode is set up on this Altera.${state.kids.model_check ? '' : ' The chat model check is off.'}`
                     : 'Kids mode is on, but no PIN is set yet. Set one so a grown-up can leave kids mode.')
                 : '');
             for (const id of ['kidsPin', 'kidsPinRepeat', 'kidsCurrentPin', 'kidsNewPin', 'kidsNewPinRepeat']) {
                 if ($(id)) $(id).value = '';
             }
+            $('kidsCheck').checked = state.kids?.model_check !== false;
+            renderKidsCheck();
             // One dialog at a time: stacked modals do not always draw in order. The pal's settings come back on close.
             state.kidsFromSettings = $('palSettingsDialog')?.open === true;
             if (state.kidsFromSettings) closeDialog('palSettingsDialog');
@@ -523,6 +526,12 @@
             event?.preventDefault?.();
             if (state.kids?.enabled && !state.kids?.pin_set) {     // enabled before PINs existed: set one now
                 await submitNewPin($('kidsPin').value, $('kidsPinRepeat').value);
+                return;
+            }
+            if (state.kids?.enabled) {                             // Enter in one of the PIN fields
+                if (kidsCheckChanged()) await saveKidsCheck();
+                else if ($('kidsNewPin').value || $('kidsNewPinRepeat').value) await submitChangePin();
+                else $('kidsStatus').textContent = 'Nothing was changed yet.';
                 return;
             }
             if ($('kidsUnderstood').checked !== true) {
@@ -574,12 +583,31 @@
             await changeKids({enabled: false, pin});
         }
 
+        const kidsCheckChanged = () => $('kidsCheck').checked !== (state.kids?.model_check !== false);
+
+        function renderKidsCheck() {
+            $('kidsCheckSave').disabled = !kidsCheckChanged();
+        }
+
+        async function saveKidsCheck() {
+            $('kidsStatus').textContent = 'Saving…';
+            try {
+                state.kids = readKids(await call('/api/kids', json('POST', {model_check: $('kidsCheck').checked, pin: $('kidsCurrentPin').value})));
+                $('kidsCheck').checked = state.kids.model_check;
+                $('kidsCurrentPin').value = '';
+                $('kidsStatus').textContent = state.kids.model_check ? 'Saved. The chat model check is on.'
+                    : 'Saved. The chat model check is off. The word lists and the check on replies still work.';
+            } catch (error) {
+                $('kidsStatus').textContent = error.message || 'Could not save the check. Try again.';
+            }
+            renderKidsCheck();
+            $('kidsStatus').scrollIntoView?.({block: 'nearest'});                  // it is below the PIN fields, on a phone out of sight
+        }
+
         async function changeKids(body) {
             $('kidsStatus').textContent = body.enabled ? 'Enabling…' : 'Locking…';
             try {
-                const current = await call('/api/kids', json('POST', body));
-                state.kids = {enabled: current?.enabled === true, enabled_at: current?.enabled_at || null,
-                    pin_set: current?.pin_set === true};
+                state.kids = readKids(await call('/api/kids', json('POST', body)));
                 closeKids();
             } catch (error) {
                 $('kidsStatus').textContent = error.message || 'Could not change kids mode. Try again.';
@@ -1643,6 +1671,8 @@
         on('kidsForm', 'submit', setKids);
         on('kidsLock', 'click', lockKids);
         on('kidsChangePin', 'click', submitChangePin);
+        on('kidsCheck', 'change', renderKidsCheck);
+        on('kidsCheckSave', 'click', saveKidsCheck);
         on('kidsCancel', 'click', closeKids);
         on('kidsDialog', 'cancel', event => { event?.preventDefault?.(); closeKids(); });     // Escape
         on('companionForm', 'submit', submitCompanion);

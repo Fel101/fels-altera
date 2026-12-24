@@ -158,9 +158,21 @@ async function enterCompanion(summary, voiceReady, greet = true) {
 // Her picture
 // ============================================================
 
+// Who Settings says you are talking with: the person whose chat is open, or without one the persona Altera came with.
+function renderSettingsPerson(a) {
+    const name = byId('settingsPersonName'), traits = byId('settingsPersonTraits');
+    if (!name || !traits) return;
+    for (const node of [name, traits]) if (node.dataset.persona === undefined) node.dataset.persona = node.textContent;
+    name.textContent = a ? a.name : name.dataset.persona;
+    traits.textContent = a ? (a.traits || []).join(', ') : traits.dataset.persona;
+    traits.hidden = !traits.textContent;
+    byId('settingsSpeech').hidden = Boolean(a);
+}
+
 function renderPortraitPanel() {
     if (!companionViewOwner.active) return;
     const a = Companion.active;
+    renderSettingsPerson(a);
     const panel = byId('portraitPanel');
     const area = document.querySelector('.chat-area');
     if (!panel || !area) return;

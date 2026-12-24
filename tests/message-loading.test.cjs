@@ -3,10 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const appSource = fs.readFileSync('static/js/app.js', 'utf8');
-const source = appSource.slice(appSource.indexOf('async function loadMessages('), appSource.indexOf('\nfunction createMessageHTML('));
+const source = appSource.slice(appSource.indexOf('const CHAT_PART ='), appSource.indexOf('\nfunction createMessageHTML('));
 function fixture() {
-    const requests = [], errors = [], container = {innerHTML: ''};
-    const context = vm.createContext({currentSessionId: 1, messageLoadRun: 0, AbortController, AlteraAPI: {epoch: 'one'}, console: {error: (...args) => errors.push(args)},
+    const requests = [], errors = [], container = {innerHTML: '', querySelectorAll: () => []};
+    const context = vm.createContext({currentSessionId: 1, messageLoadRun: 0, followsChat: true, lastScrollTop: 0, AbortController, AlteraAPI: {epoch: 'one'}, console: {error: (...args) => errors.push(args)},
         document: {getElementById: () => container}, endAutomaticRecordingForContextChange() {}, scrollToBottom() {},
         createMessageHTML: msg => msg.content,
         fetch: url => new Promise(resolve => requests.push({url, finish: rows => resolve({json: async () => rows})}))});

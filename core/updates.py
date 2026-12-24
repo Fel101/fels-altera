@@ -1,5 +1,7 @@
-"""Explicit Windows updates from one GitHub release, through the bundled installer."""
+"""Explicit Windows updates from one GitHub release, through the bundled installer. Looking for one happens when the person asks, or
+once a day if they turned that on."""
 
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from http.client import HTTPException
 import json
@@ -146,6 +148,11 @@ def managed_root():
     return None
 
 
+CHECKS_KEY = 'update_checks'           # {daily, checked_at, newer}: whether to look once a day, and what the last look found
+CHECK_EVERY = timedelta(days=1)
+RETRY_AFTER = timedelta(hours=1)       # when a daily check did not get through
+
+
 class UpdateService:
     def __init__(self, root):
         self.root = root
@@ -155,6 +162,28 @@ class UpdateService:
         self.message = ''
         self.received = 0
         self.stopped = threading.Event()
+        self.tried_at = self.checked_at = None
+
+    def overview(self, store):
+        """status(), with what is remembered in `store`. With the daily check on, this starts one when it is due."""
+        checks = store.get_key(CHECKS_KEY) or {}
+        now = datetime.now(UTC)
+        with self.lock:
+            checked_at, found = self.checked_at, self.release
+            idle = self.phase == 'idle' and not (self.tried_at and now - self.tried_at < RETRY_AFTER)
+        if checked_at and checked_at.isoformat() != checks.get('checked_at'):
+            checks = {**checks, 'checked_at': checked_at.isoformat(), 'newer': found['version'] if found else None}
+            store.set_key(CHECKS_KEY, checks)
+        if checks.get('daily') is True and idle and _older_than_a_day(checks.get('checked_at'), now):
+            try:
+                self.start('check')
+            except UpdateError:
+                pass                                       # another action started meanwhile
+        return {**self.status(), 'daily': checks.get('daily') is True, 'newer': _newer(checks.get('newer'))}
+
+    @staticmethod
+    def set_daily(store, on):
+        store.set_key(CHECKS_KEY, {**(store.get_key(CHECKS_KEY) or {}), 'daily': on})
 
     def status(self):
         with self.lock:
@@ -174,6 +203,7 @@ class UpdateService:
             self.stopped.clear()
             if action == 'check':
                 self.release = None
+                self.tried_at = datetime.now(UTC)
                 self.phase, self.message = 'checking', 'Checking GitHub for a newer version…'
                 work = self._check
             else:
@@ -199,6 +229,7 @@ class UpdateService:
         release, message = check_release()
         with self.lock:
             self.release = release
+            self.checked_at = datetime.now(UTC)
             self.phase, self.message = 'idle', message
 
     def _download(self):
@@ -229,3 +260,18 @@ class UpdateService:
                 raise UpdateError('There is no previous version ready to restore. Try again after the current action.')
             self.phase = 'restarting'
             self.message = 'Altera is closing. It will reopen when it is ready.'
+
+
+def _older_than_a_day(checked_at, now):
+    try:
+        return now - datetime.fromisoformat(checked_at) >= CHECK_EVERY
+    except (TypeError, ValueError):
+        return True
+
+
+def _newer(version):
+    """The version a check found, while it is newer than this one: after updating, the old answer says nothing."""
+    try:
+        return version if version_key(version) > version_key(VERSION) else None
+    except (AttributeError, TypeError, ValueError):
+        return None

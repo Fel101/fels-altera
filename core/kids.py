@@ -8,7 +8,8 @@ that each pal has its own switch (core/pals.py, `kids` in pal.yaml). While a pal
   * a child's message on a restricted topic (safety.kids_topic) gets a fixed reply and never reaches the model, neither
     then nor later as chat history, notes or memories (core.knowledge.prompt_messages);
   * a child who says they are being hurt, or want to hurt themselves, is always answered with where to get help;
-  * what the word lists let through is read by the chat model first (screen()), which knows more ways to say those two;
+  * what the word lists let through is read by the chat model first (screen()), which knows more ways to say those two. A
+    grown-up can switch this one off for a slow PC (set_model_check()); everything else on this list stays;
   * the model's reply is checked as a whole before the child sees it, and replaced if it touches a restricted topic;
   * web search is off (no tool is offered and none is run), adult mode counts as off, and there are no pictures;
   * presence (check-ins and any other message it starts itself) is off and cannot be switched on.
@@ -135,6 +136,29 @@ def disable(avatars, store=None) -> dict:
     store = store or get_datastore()
     store.set_key(STATE_KEY, {"enabled": False})
     return get_state(store)
+
+
+def model_check_on(store=None) -> bool:
+    """Does the chat model read a child's message before the pal answers (screen())? Yes, unless a grown-up switched it off
+    after kids mode was set up here. Setting kids mode up again switches it back on, and so does anything unreadable."""
+    try:
+        raw = (store or get_datastore()).get_key(STATE_KEY) or {}
+        return not (raw.get("enabled") is True and raw.get("model_check") is False)
+    except Exception:
+        LOGGER.exception("The kids mode settings could not be read, so the model check stays on")
+        return True
+
+
+def set_model_check(on, store=None) -> bool:
+    """Switch the check by the chat model on or off. The caller has checked the parent PIN."""
+    if type(on) is not bool:
+        raise KidsError("model_check must be true or false.", 400)
+    store = store or get_datastore()
+    if not get_state(store)["enabled"]:
+        raise KidsError("Set up kids mode first.")
+    store.set_key(STATE_KEY, {**store.get_key(STATE_KEY), "model_check": on})
+    LOGGER.info("Kids mode: the check by the chat model was switched %s", "on" if on else "off")
+    return on
 
 
 # ---- a pal in kids mode -----------------------------------------------------------------------------------------------

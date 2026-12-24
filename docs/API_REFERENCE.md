@@ -41,7 +41,7 @@ A local LM Studio or Ollama reply waiting for the suite GPU lock emits `{status:
 | --- | --- |
 | Stop | `POST /api/chat/requests/<request_id>/stop`; retains partial text |
 | Regenerate/retry | `POST /api/chat/regenerate` with `session_id`, optional `message_id` and a fresh stable `request_id`; returns durable SSE |
-| Read conversation | `GET /api/messages/<session_id>`; confirmed messages plus failed/stopped draft records, with `reply_state`, and `versions`/`other_versions` (how many answers the message has); a message with a help card also has `help` |
+| Read conversation | `GET /api/messages/<session_id>`; all of it, or with `limit` its newest messages (`before`, a message ID, gives the newest before that one). The header `X-Earlier-Messages` is `1` when there are more before these. Confirmed messages plus failed/stopped draft records, with `reply_state`, and `versions`/`other_versions` (how many answers the message has); a message with a help card also has `help` |
 | Read one message | `GET /api/messages/item/<message_id>` |
 | Read the earlier answers | `GET /api/messages/<message_id>/versions`; `[{version_id, content, current}]`, oldest first |
 | Show an earlier answer | `POST /api/messages/<message_id>/versions/<version_id>` with `session_id` (and optionally `expected_content`, `avatar_id`, `dataset_epoch`); the chosen text becomes the message's content and the one it held is kept. The message keeps its id, so memories, voice notes and the reply ledger stay attached. Marks companion knowledge for review/rebuild, like a regeneration |
@@ -221,8 +221,8 @@ Source: [`companions.py`](../core/routes/companions.py).
 | `POST` | `/api/pals` | `{name, vibe, voice?, kids?}` makes a pal (writes `data/avatars/<id>/pal.yaml` and its record) and opens it; 201 with the opened summary. Memory, notes, story and presence start off. 400 for a missing/long name, unknown vibe or a voice not offered; 409 for `kids: true` while kids mode is locked. |
 | `GET` | `/api/pals/<avatar_id>` | A pal's settings: `name`, `vibe`, `vibe_label`, `voice`, `features` (`memory`, `notes`, `story`, `presence`), `kids`, and who it is: `about`, `traits`, `speech_style` (`tone`, `formality`, `humor`, `emojis`), `interests`, `quirks`. 404 for anyone who is not a pal. |
 | `PUT` | `/api/pals/<avatar_id>` | `{name?, voice?, persona?, features?, kids?, pin?}` changes a pal and returns its settings. `persona` holds any of `about` (up to 400 characters), `traits` (up to 8), `interests` (up to 8), `quirks` (up to 6), each a list of short phrases, and `speech_style` (`tone`, `formality`, `humor` up to 120 characters, `emojis` true or false; what is not sent stays). Too long or too many is 400 with what to fix, as is text that breaks the card rules or, for a pal in kids mode, the kids-mode topics. Other fields are 400. Moving `kids` either way needs the parent PIN in `pin` (403 without it, or when it is wrong); moving it while kids mode is locked is 409, and so is `presence: true` for a pal in kids mode. |
-| `GET` | `/api/kids` | Kids mode for this Altera: `enabled`, `enabled_at`, `pin_set`, and `pals`. When an add-on is installed, `blocked_reason` explains why Kids mode setup is unavailable. See [Kids mode](KIDS_MODE.md). |
-| `POST` | `/api/kids` | `{enabled: true, understood: true, pin}` unlocks kids mode and sets the parent PIN (400 without `understood: true` or a 4–8 digit `pin`). `{enabled: false, pin}` locks it again (409 while a pal is in kids mode). Once a PIN exists both need it (403 when it is wrong). Returns the same as `GET`. |
+| `GET` | `/api/kids` | Kids mode for this Altera: `enabled`, `enabled_at`, `model_check` (whether the chat model reads a child's messages first), `pin_set`, and `pals`. When an add-on is installed, `blocked_reason` explains why Kids mode setup is unavailable. See [Kids mode](KIDS_MODE.md). |
+| `POST` | `/api/kids` | `{enabled: true, understood: true, pin}` unlocks kids mode and sets the parent PIN (400 without `understood: true` or a 4–8 digit `pin`). `{enabled: false, pin}` locks it again (409 while a pal is in kids mode). `{model_check: false, pin}` turns the check by the chat model off, `true` on (409 while kids mode is not set up). Once a PIN exists all need it (403 when it is wrong). Returns the same as `GET`. |
 | `POST` | `/api/characters/import` | Multipart `file` accepts CHARX, PNG and JSON character cards. Saves the original and local character, then returns 201 with the opened summary, `card_id` and any `card_voice` offer. Returns 400 for a damaged or refused card, or 413 for an oversized upload. See [Characters](CHARACTERS.md). |
 | `GET` | `/api/characters/inbox` | Lists waiting suite handoffs as `cards` with opaque IDs, sender labels and size problems. |
 | `POST`, `DELETE` | `/api/characters/inbox/<key>` | Explicitly import or dismiss a waiting card by its opaque inbox ID. A refused import returns its reason and leaves the file waiting. |
@@ -262,7 +262,7 @@ Source: [`core_api.py`](../core/routes/core_api.py).
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/messages/<int:session_id>` | Get all messages for a session. |
+| `GET` | `/api/messages/<int:session_id>` | Get the messages of a session: all, or a part with `limit` and `before`. |
 | `POST` | `/api/chat` | Handle a chat message -- returns full response. |
 | `POST` | `/api/chat/stream` | Handle a chat message -- returns streaming response. |
 | `POST` | `/api/chat/regenerate` | Durable regenerate/retry stream. |
@@ -483,7 +483,7 @@ Source: [`system.py`](../core/routes/system.py).
 | `GET` | `/api/gpu` | Suite GPU lock state (`free`, `shared` or `alone`), current holders and any pending exclusive request. Uses the app's normal access controls. |
 | `POST` | `/api/unload` | Local app-to-app request with JSON. Frees Altera's own GPU voice and microphone models, returning `{ok: true}`. Returns 409 with `code: "busy"` and `doing` during active work. Available without the PIN to direct loopback clients. Browser and proxied requests are refused. |
 | `GET` | `/api/diagnostics` | Private per-request diagnostics. |
-| `GET` / `POST` | `/api/updates` | Direct local access only. GET reports installed and available versions and download progress. POST with `{action}` accepts `check`, `download`, `stop`, `install` or `undo`. Only the managed Windows launch can download, open Setup or undo. |
+| `GET` / `POST` | `/api/updates` | Direct local access only. GET reports installed and available versions and download progress. POST with `{action}` accepts `check`, `download`, `stop`, `install`, `undo` or `daily` (with `on`: whether to look once a day, off by default; a GET then starts the check when it is due). `newer` is the version the last check found. Only the managed Windows launch can download, open Setup or undo. |
 | `GET` | `/api/conversation-starters` | Get suggested conversation starters based on time of day and user interests. |
 
 

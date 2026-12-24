@@ -597,6 +597,11 @@ body {
     word-wrap: break-word;
 }
 
+.message-content em { opacity: 0.85; }
+.message-content code { padding: 1px 5px; border-radius: 5px; background: rgba(127, 127, 127, 0.18); font-size: 0.92em; }
+.message-content pre { margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: rgba(127, 127, 127, 0.14); overflow-x: auto; }
+.message-content pre code { padding: 0; background: none; }
+
 .message.user .message-content {
     background: var(--user-bubble);
     color: var(--text-primary);
@@ -650,7 +655,25 @@ body {
    Input Area
    ============================================================ */
 
+.earlier-btn, .latest-btn {
+    align-self: center;
+    padding: 7px 16px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+.earlier-btn:hover, .latest-btn:hover { border-color: var(--accent); }
+.earlier-btn:disabled { opacity: .6; cursor: default; }
+/* above the box you type in, over the end of the messages */
+.latest-btn { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 2; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); }
+.latest-btn[hidden] { display: none; }
+
 .input-area {
+    position: relative;
     padding: 10px max(24px, calc((100% - 780px) / 2)) 22px;
     background: linear-gradient(to top, var(--bg-primary) 40%, transparent);
 }
@@ -1684,6 +1707,28 @@ input:checked + .toggle-slider:before {
    Phase 5 Polish: Privacy Controls in Settings
    ============================================================ */
 
+.update-settings .settings-version {
+    margin: 0;
+    text-align: left;
+    font-size: 0.9rem;
+    color: var(--text-primary);
+}
+.update-settings .update-news { margin: 8px 0; color: var(--accent); font-weight: 600; }
+.settings-content select {
+    max-width: 100%;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.85rem;
+}
+#avatarSection > select { display: block; width: 100%; margin: 6px 0; }
+.update-dot { display: inline-block; width: 9px; height: 9px; margin-left: 6px; border-radius: 50%; background: var(--accent); }
+.bottom-nav-item { position: relative; }
+.bottom-nav .update-dot { position: absolute; top: 4px; left: calc(50% + 10px); margin: 0; }
+
 .settings-version {
     margin: 1.5rem 0 0.25rem;
     text-align: center;
@@ -1722,6 +1767,17 @@ input:checked + .toggle-slider:before {
     flex-direction: column;
     gap: 8px;
 }
+
+/* The plain button of Settings. Its two kinds, export and danger, change the colours below. */
+.privacy-btn, .secondary-btn {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    font-family: inherit;
+}
+.secondary-btn { padding: 9px 14px; border-radius: var(--radius-sm); font-size: 0.85rem; cursor: pointer; }
+.privacy-btn:hover, .secondary-btn:hover { border-color: var(--accent); background: var(--bg-hover); }
+.secondary-btn:disabled { opacity: .5; cursor: default; }
 
 .privacy-btn {
     display: flex;

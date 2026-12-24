@@ -258,7 +258,7 @@ window.ChatControls = (() => {
             tools.append(b);
         }
         button('Copy', 'copy', async b => {
-            const content = record.id ? record.content : element.querySelector('.message-content').textContent;
+            const content = record.id ? record.content : element.writtenText ?? record.content;
             await navigator.clipboard.writeText(content.replace(/\n?\[\[photo:p-[0-9a-f]{10}\]\]/g, ''));
             owner.assert();
             b.textContent = 'Copied';
@@ -373,7 +373,7 @@ window.ChatControls = (() => {
             other_versions: Number.isFinite(event.other_versions) ? event.other_versions : 0});
         if (event.user_message_id) {
             const user = [...document.querySelectorAll('.message.user')].reverse().find(el => !el.dataset.messageId);
-            if (user) addTools(user, {id: event.user_message_id, role: 'user', content: user.querySelector('.message-content').textContent});
+            if (user) addTools(user, {id: event.user_message_id, role: 'user', content: user.writtenText ?? user.querySelector('.message-content').textContent});
         }
     }
 

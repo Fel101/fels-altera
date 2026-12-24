@@ -134,7 +134,7 @@
             </button>
 
             <div class="sidebar-footer">
-                <button class="settings-btn" data-click="toggleSettings">Settings</button>
+                <button class="settings-btn" data-settings-toggle data-click="toggleSettings">Settings</button>
             </div>
         </aside>
 
@@ -248,6 +248,7 @@
 
             <!-- Input Area -->
             <div class="input-area">
+                <button type="button" class="latest-btn" id="latestBtn" data-click="showLatest" hidden>↓ Latest</button>
                 <section class="tool-drawer" id="toolDrawer" aria-label="Workspace tools">
                     <p class="tool-status" aria-label="Workspace status">
                         <span id="workspaceRootLabel">Project tools ready</span>
@@ -400,11 +401,24 @@
                 <button data-click="toggleSettings" class="close-btn" aria-label="Close settings">×</button>
             </div>
             <div class="settings-content">
-                <div class="setting-group">
-                    <label>Personality Traits</label>
-                    <p class="trait-list">{{ personality.traits | join(', ') }}</p>
+                <div class="setting-group update-settings" id="updateSettings">
+                    <div class="setting-label-row">
+                        <p class="settings-version" id="appVersion">Altera {{ altera_version }}</p>
+                        <button type="button" class="secondary-btn" id="updatesOpen">Check for updates</button>
+                    </div>
+                    <p class="update-news" id="updatesNews" role="status" hidden></p>
+                    <div class="setting-label-row" id="updatesDailyRow" hidden>
+                        <label for="updatesDaily">Check once a day</label>
+                        <label class="toggle-switch"><input type="checkbox" id="updatesDaily" aria-describedby="updatesDailyHint"><span class="toggle-slider"></span></label>
+                    </div>
+                    <p class="setting-hint" id="updatesDailyHint" hidden>Asks GitHub for the latest version while Altera is open, and puts a dot on Settings when there is a newer one. Nothing is downloaded until you say so.</p>
                 </div>
-                <div class="setting-group">
+                <div class="setting-group" id="settingsPerson">
+                    <label>Talking with</label>
+                    <p id="settingsPersonName">{{ personality.name }}</p>
+                    <p class="trait-list" id="settingsPersonTraits">{{ personality.traits | join(', ') }}</p>
+                </div>
+                <div class="setting-group" id="settingsSpeech">
                     <label>Speech Style</label>
                     <p>{{ personality.speech_style.tone }} — {{ personality.speech_style.formality }}</p>
                 </div>
@@ -593,8 +607,6 @@
                     </div>
                 </div>
                 <div class="settings-footer">
-                    <p class="setting-hint settings-version" id="appVersion">Altera {{ altera_version }}</p>
-                    <button type="button" class="about-link" id="updatesOpen">Check for updates</button>
                     <button type="button" class="about-link" id="aboutLink" data-click="openAbout">About</button>
                 </div>
             </div>

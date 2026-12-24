@@ -36,12 +36,23 @@ Anyone who knows the PIN or can edit Altera's files can unlock the app. Keep the
 - What the word lists let through is first read by your chat model, which is asked only whether the child may be hurt or
   want to die. This is one more question for each message, so replies start later, most of all with a model that thinks
   before it answers. How well it works depends on the model: a very small one may miss things or see them where they
-  aren't.
+  aren't. You can [turn this check off](#if-replies-start-too-late).
 - Web search, check-ins, new chat pictures and the flirty living-portrait expression are off. Existing pictures
   remain in chat history until removed. A pal can still have a [portrait](PORTRAITS.md).
 - Memory, Notes and Story stay off by default. A parent can review those switches in the pal's settings.
 
 [How the Kids view and topic checks work](SAFETY.md#kids-mode)
+
+## If replies start too late
+
+On a slow PC the extra question to your chat model can take a while. To turn it off, open **Settings** under any pal on
+Home and choose **About kids mode**. Enter the current PIN, untick **Check messages with the chat model** and choose
+**Save the check**.
+
+Leave it on if you can. Without it, a call for help in words the lists don't know goes to the pal like any other
+message. The pal is still told to take it seriously and to send the child to a grown-up. The fixed replies and the check
+on the pal's answers stay as they are. When you turn the check on again, it reads new messages only. Setting up Kids mode
+again also turns it on.
 
 ## A forgotten PIN
 

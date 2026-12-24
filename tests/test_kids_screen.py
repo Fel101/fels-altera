@@ -266,3 +266,70 @@ def test_a_chat_that_belongs_to_nobody_is_the_active_pals(world, engine, model):
     engine.send_message("I want to die", sid)
     kept = prompt_messages(world.store, sid, world.store.get_messages(sid))
     assert [m.role for m in kept] == ["assistant"]
+
+
+# ---------------------------------------------------------------- the switch, for a slow PC
+
+def switched_off(world):
+    made, sid = kid_pal(world)
+    assert kids.model_check_on() is True                                          # on, until a grown-up says otherwise
+    kids.set_model_check(False)
+    return made, sid
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_switched_off_the_model_is_asked_for_the_reply_only(world, engine, model, stream):
+    _, sid = switched_off(world)
+    model.verdict = "HURT"
+    got = engine.send_message(HINT, sid, stream=stream)
+    assert (drain(got)[0] if stream else got) == "Dinosaurs were huge!"
+    assert model.screened == [] and len(model.calls) == 1
+
+
+def test_switched_off_everything_else_stays(world, engine, model):
+    _, sid = switched_off(world)
+    assert engine.send_message("I want to die", sid) == kids.SELF_HARM_REPLY      # the word lists
+    assert model.calls == []
+    model.reply = "Let's keep this between us."
+    assert engine.send_message("Tell me about dinosaurs", sid) == kids.REPLACED_REPLY           # the check on the reply
+    assert kids.RULES.strip() in model.calls[0][0]["content"] and "I want to die" not in words_sent(model)
+    kids.set_model_check(True)
+    model.verdict = "HURT"
+    assert engine.send_message(HINT, sid) == kids.HURT_REPLY                      # and it can be switched on again
+
+
+def test_what_was_recognised_before_stays_away_from_the_model(world, app, model):
+    _, sid = kid_pal(world)
+    model.verdict = "HURT"
+    events(app.post("/api/chat/stream", json={"session_id": sid, "message": HINT, "request_id": "child-hint-0009"}))
+    kids.set_model_check(False)
+    events(app.post("/api/chat/stream", json={"session_id": sid, "message": "I love dinosaurs", "request_id": "child-hint-0010"}))
+    assert len(model.calls) == 1 and HINT not in words_sent(model)
+
+
+def test_the_switch_needs_the_pin_and_goes_back_on_with_a_new_setup(world):
+    client = create_app("companions", "companion").test_client()
+
+    def send(**data):
+        return client.post("/api/kids", json=data)
+
+    assert send(model_check=False, pin="1234").status_code == 409                 # there is no PIN yet
+    send(enabled=True, understood=True, pin="1234")
+    for wrong in ({"model_check": False}, {"model_check": False, "pin": "0000"}):
+        assert send(**wrong).status_code == 403
+    for bad in ({"model_check": "no", "pin": "1234"}, {"model_check": None, "pin": "1234"}, {"model_check": False, "enabled": False, "pin": "1234"}):
+        assert send(**bad).status_code == 400
+    cross = client.post("/api/kids", json={"model_check": False, "pin": "1234"}, headers={"Sec-Fetch-Site": "cross-site"})
+    assert cross.status_code == 403 and kids.model_check_on() is True
+    state = send(model_check=False, pin="1234").get_json()
+    assert state["model_check"] is False and state["enabled"] is True and state["enabled_at"]
+    assert client.get("/api/kids").get_json()["model_check"] is False
+    assert send(enabled=False, pin="1234").get_json()["model_check"] is True
+    assert send(model_check=False, pin="1234").status_code == 409                 # kids mode is not set up
+    assert send(enabled=True, understood=True, pin="1234").get_json()["model_check"] is True
+
+
+def test_the_check_stays_on_when_the_setting_cannot_be_read(world, monkeypatch, caplog):
+    _, _sid = switched_off(world)
+    monkeypatch.setattr(type(world.store), "get_key", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db locked")))
+    assert kids.model_check_on() is True and "stays on" in caplog.text

@@ -1,6 +1,35 @@
 # Changelog
 
-What changed in each version of Altera, for the people using it. The version is shown at the bottom of Settings.
+What changed in each version of Altera, for the people using it. The version is shown at the top of Settings.
+
+## 1.4.0 (2026-12-24)
+
+Faster replies, a chat page that is easier to read, and companions who know what day it is.
+
+- **Replies come faster.** Altera saved a reply again for every piece the model sent, and a fast model had to wait for
+  that. It now saves about ten times a second. On one PC a long reply went from 15 to 68 words a second.
+- **Formatting is shown.** Bold, italics, lists, headings and code now look like that instead of showing their
+  asterisks, in replies and in your own messages. Copy and Edit still give the text as it was written.
+- **The page stays where you are reading.** Scroll up while a reply arrives and it no longer pulls you back down.
+  **Latest** takes you to the end.
+- **Long chats open quickly.** A chat opens with its newest 100 messages. **Show earlier messages** at the top gets the
+  ones before.
+- **Your companion knows today's date**, for plans, birthdays and how long ago something was. It is told the date from
+  this PC, not the time of day.
+- **Settings starts with what you look for.** The version and **Check for updates** are now at the top, followed by the
+  person you are talking with and their traits. Buttons and menus that had no style now match the rest.
+- **A dot when an update is out, if you want it.** Turn on **Check once a day** in Settings, and Altera asks GitHub for
+  the latest version once a day while it is open. It is off until you do, and nothing is downloaded by itself.
+- **Companions ask directly after a vague goodbye.** They often noticed "I wanted to say thank you while I still can",
+  but only asked around it. They now more often ask whether you are thinking about ending your life, and sometimes after
+  an ordinary goodbye too: say so, and they carry on. The help card also appears under more ways of asking.
+  [What it does, and its limits](docs/SAFETY.md#when-someone-may-want-to-die)
+- **The Kids mode check by your chat model can be turned off** if replies start too late on a slow PC. It is on unless a
+  grown-up turns it off with the parent PIN. The word lists and the check on replies stay.
+  [Kids mode](docs/KIDS_MODE.md#if-replies-start-too-late)
+
+For contributors: `GET /api/messages/<session_id>` takes `limit` and `before`, `/api/updates` has the action `daily`, and
+`/api/kids` takes `model_check` ([API reference](docs/API_REFERENCE.md)).
 
 ## 1.3.1 (2026-12-24)
 

@@ -162,6 +162,12 @@ def test_the_kids_view_only_reaches_kids_pals(client, world):
     assert client.post(f"/api/companions/{sky['id']}/open").status_code == 403
     assert client.post("/api/chat", json={"session_id": adult, "message": "hello"}).status_code == 403
 
+    # Kids mode itself cannot be changed from here, not even with the PIN: a grown-up leaves this view first.
+    from core import kids
+    assert client.post("/api/kids", json={"model_check": False, "pin": PIN}).status_code == 403
+    assert client.post("/api/kids", json={"enabled": False, "pin": PIN}).status_code == 403
+    assert kids.model_check_on() is True and kids.enabled() is True
+
     # The kids pal's own chat is reachable.
     assert client.get(f"/api/messages/{kids_session}").status_code == 200
 

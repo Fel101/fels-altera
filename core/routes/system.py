@@ -49,6 +49,7 @@ def system_health_details():
 
 @bp.route('/api/updates', methods=['GET', 'POST'])
 def release_updates():
+    from core.datastore import get_datastore
     from core.state_gate import STATE, StateBusy, request_lease
     from core.updates import UpdateError, UpdateService
     from scripts.windows_install import UNDO_EXIT, UPDATE_EXIT
@@ -58,7 +59,7 @@ def release_updates():
     extensions = current_app.extensions
     service = extensions.setdefault('altera_updates', UpdateService(None))
     if request.method == 'GET':
-        return jsonify(service.status()), 200, {'Cache-Control': 'no-store'}
+        return jsonify(service.overview(get_datastore())), 200, {'Cache-Control': 'no-store'}
     body = request.get_json(silent=True)
     action = body.get('action') if isinstance(body, dict) else None
     try:
@@ -66,6 +67,10 @@ def release_updates():
             service.start(action)
         elif action == 'stop':
             service.stop()
+        elif action == 'daily':
+            if not isinstance(body.get('on'), bool):
+                return jsonify(error='Choose whether to check once a day.'), 400
+            service.set_daily(get_datastore(), body['on'])
         elif action in ('install', 'undo'):
             restart = extensions.get('altera_update_restart')
             if not restart:
@@ -80,7 +85,9 @@ def release_updates():
             return jsonify(error='Choose an update action.'), 400
     except (UpdateError, StateBusy) as error:
         return jsonify(error=str(error)), 409
-    return jsonify(service.status()), 200, {'Cache-Control': 'no-store'}
+    if action in ('install', 'undo'):
+        return jsonify(service.status()), 200, {'Cache-Control': 'no-store'}
+    return jsonify(service.overview(get_datastore())), 200, {'Cache-Control': 'no-store'}
 
 
 @bp.get('/api/diagnostics')

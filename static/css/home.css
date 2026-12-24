@@ -108,6 +108,7 @@
 .home-notes p:last-child { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-primary); font-size: 13px; }
 .home-badge.kids { color: var(--accent-cool); border-color: var(--accent-cool); margin-left: 14px; }
 .home-check[hidden], .home-muted[hidden], .home-dialog button[hidden] { display: none; }
+.kids-check-save { margin: 10px 0 18px; }
 .home-dialog .home-notes p:first-child { margin: 0 0 4px; }
 #kidsDialog > form > p { margin: 0; color: var(--text-secondary); font-size: 14px; }
 .home-voice { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }

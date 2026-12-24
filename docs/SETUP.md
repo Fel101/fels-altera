@@ -13,7 +13,8 @@ The installed app keeps chats, settings and backups in the `instance` folder ins
 folder. Uninstalling Altera in Windows Settings removes the program and its Python environments, and keeps the
 `instance` folder, so a new install in the same place finds your chats. Delete that folder yourself to remove them.
 
-Open **Settings → Check for updates** on the PC running Altera. **Update now** downloads the Windows installer and
+Open **Settings → Check for updates** on the PC running Altera. Turn on **Check once a day** there if you want a dot on
+**Settings** when a new version is out; it is off until you do, and it downloads nothing by itself. **Update now** downloads the Windows installer and
 checks its SHA-256 checksum. You can stop the download. When it's ready, choose **Open Setup and restart**. Altera
 closes, Setup opens, and Altera reopens after you finish. In the same panel, **Undo** opens the previous installed
 version using your existing chats and settings. Save a backup before moving between major versions.

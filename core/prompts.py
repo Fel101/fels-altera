@@ -231,6 +231,17 @@ class MemorySection:
         return "\n".join(lines)
 
 
+class TodaySection:
+    """Today's date on this PC. No time of day: that would change the prompt with every message, and a local model reads
+    everything after a change again."""
+
+    def build(self, now=None) -> str:
+        now = now or datetime.now()
+        return (f"\n## Today\nFor the person you are talking with, today is {now:%A}, {now.day} {now:%B} {now.year}. Use it when it "
+                "matters: their plans, a birthday or holiday, how long ago something was. Don't announce it. A story set in "
+                "another time or world keeps its own.")
+
+
 class EmotionSection:
     """Adds mood context based on recent emotion history."""
 
@@ -391,6 +402,7 @@ class PromptBuilder:
         self._persona_section = PersonaSection(personality, self.config)
         self._rules_section = RulesSection(personality)
         self._memory_section = MemorySection()
+        self._today_section = TodaySection()
         self._emotion_section = EmotionSection()
         self._humor_section = HumorSection()
         self._joke_section = JokeSection()
@@ -460,6 +472,7 @@ class PromptBuilder:
             if section:
                 parts.append(section)
 
+        parts.append(self._today_section.build())
         parts.append("\nRemember: You're having a real conversation with a friend. Be present, be warm, be interesting.")
         from core import adult, safety
         level = adult_state.get("effective_level", "off")

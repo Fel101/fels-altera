@@ -681,7 +681,7 @@ class DataStore:
             rows = conn.execute("SELECT * FROM messages WHERE session_id=? AND id<? ORDER BY id DESC LIMIT ?",
                                 (session_id, cutoff, limit)).fetchall()
             return [MessageRecord(id=r["id"], session_id=r["session_id"], role=r["role"], content=r["content"],
-                                  timestamp=r["timestamp"] or "") for r in reversed(rows)]
+                                  mood=_json_or_none(r["mood"]), timestamp=r["timestamp"] or "") for r in reversed(rows)]
         finally:
             conn.close()
 

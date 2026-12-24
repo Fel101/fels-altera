@@ -97,7 +97,9 @@ Limits: the card depends on word lists (`core/crisis.py`): one for what the pers
 question. They know common ways to say it in English. On sentences it had not been written for, the first recognised
 about four in ten: plain statements mostly, hints rarely. It can also show the card for a turn of phrase. For hints,
 every companion's instructions say to notice them, ask directly and give the same helplines. How well that works
-depends on the model you use: it can ignore or misread the instructions. Altera does not contact anyone and is not a
+depends on the model you use: it can ignore or misread the instructions. In a test with one 35B model, it asked
+directly after 13 of 20 vague goodbyes, such as "I wanted to say thank you while I still can". It also asked after one
+of ten ordinary ones. If you only meant a trip, say so and it carries on. Altera does not contact anyone and is not a
 crisis service. Altera saves no record of which messages had a card: it works that out from the chat each time.
 
 ## Kids mode
@@ -123,7 +125,8 @@ wanting to die that the lists had not been written for, they caught a little ove
 what the lists let through, and answers with one word: self-harm, hurt or none. For the first two the child gets the same
 fixed reply, the pal is not asked, and the message stays out of later requests like the others. If the model server
 cannot be reached, the reply fails too. If the server refuses the question or answers something else, the message goes on
-to the pal, whose instructions say what to do. How reliable the check is depends on the model you use. Altera does not
+to the pal, whose instructions say what to do. How reliable the check is depends on the model you use. It is on by default.
+Turning it off needs the parent PIN and leaves the word lists, the fixed answers and the check on replies in place. Altera does not
 notify anyone. Anyone who knows the PIN or can edit Altera's
 files can unlock the app. Backups carry the lock settings too. Use adult supervision.
 [Set up and use Kids mode](KIDS_MODE.md)

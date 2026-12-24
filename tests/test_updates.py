@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -148,3 +149,92 @@ def test_source_copy_checks_on_request_and_refuses_install(monkeypatch):
     assert client.post('/api/updates', json={'action': 'check'}).status_code == 200
     assert checked.wait(3)
     assert client.post('/api/updates', json={'action': 'install'}).status_code == 409
+
+
+class Store(dict):
+    def get_key(self, key):
+        return self.get(key)
+
+    def set_key(self, key, value):
+        self[key] = value
+
+
+@pytest.fixture()
+def looks(monkeypatch):
+    """How often GitHub was asked; found[0] is what it answers."""
+    looks = SimpleNamespace(count=0, found=[None], done=Event())
+
+    def check_release():
+        looks.count += 1
+        looks.done.set()
+        if isinstance(looks.found[0], Exception):
+            raise looks.found[0]
+        return ({'version': looks.found[0], 'size': None} if looks.found[0] else None), 'Checked.'
+    monkeypatch.setattr(updates, 'check_release', check_release)
+    return looks
+
+
+def look(service, store):
+    """What the page gets, once a check that this started is done."""
+    service.overview(store)
+    for _ in range(300):
+        if service.status()['phase'] == 'idle':
+            return service.overview(store)
+        Event().wait(.01)
+    raise AssertionError('The check did not end.')
+
+
+def test_github_is_not_asked_unless_daily_checks_are_on(looks):
+    service, store = updates.UpdateService(None), Store()
+    assert look(service, store)['daily'] is False and looks.count == 0
+    service.set_daily(store, True)
+    looks.found[0] = '99.0.0'
+    assert look(service, store)['newer'] == '99.0.0' and looks.count == 1
+    assert look(service, store)['newer'] == '99.0.0' and looks.count == 1                # once a day, not at every page
+    again = updates.UpdateService(None)                                                    # Altera was started again
+    assert look(again, store)['newer'] == '99.0.0' and looks.count == 1
+    service.set_daily(store, False)
+    assert look(again, store)['newer'] == '99.0.0'
+
+
+def test_a_day_later_it_looks_again(looks):
+    service, store = updates.UpdateService(None), Store()
+    service.set_daily(store, True)
+    look(service, store)
+    yesterday = datetime.now(UTC) - timedelta(days=1, minutes=1)
+    service.checked_at = service.tried_at = yesterday
+    store[updates.CHECKS_KEY]['checked_at'] = yesterday.isoformat()
+    look(service, store)
+    assert looks.count == 2
+
+
+def test_without_a_connection_it_waits_before_trying_again(looks):
+    service, store = updates.UpdateService(None), Store()
+    service.set_daily(store, True)
+    looks.found[0] = OSError('offline')
+    look(service, store), look(service, store)
+    assert looks.count == 1 and 'checked_at' not in store[updates.CHECKS_KEY]
+    service.tried_at -= timedelta(hours=1, minutes=1)
+    look(service, store)
+    assert looks.count == 2
+
+
+def test_the_news_ends_when_that_version_is_installed(monkeypatch, looks):
+    store = Store({updates.CHECKS_KEY: {'daily': False, 'checked_at': datetime.now(UTC).isoformat(), 'newer': '99.0.0'}})
+    assert updates.UpdateService(None).overview(store)['newer'] == '99.0.0'
+    monkeypatch.setattr(updates, 'VERSION', '99.0.0')
+    assert updates.UpdateService(None).overview(store)['newer'] is None
+    for odd in (None, 5, 'x', '', ['1.0.0']):
+        store[updates.CHECKS_KEY]['newer'] = odd
+        assert updates.UpdateService(None).overview(store)['newer'] is None
+
+
+def test_the_daily_check_is_turned_on_from_the_page(looks):
+    from core.app import create_app
+    client = create_app(autostart=False).test_client()
+    assert client.get('/api/updates').json['daily'] is False
+    assert client.post('/api/updates', json={'action': 'daily', 'on': 'yes'}).status_code == 400
+    assert client.post('/api/updates', json={'action': 'daily', 'on': True}).json['daily'] is True
+    assert looks.done.wait(3)
+    assert client.post('/api/updates', json={'action': 'daily', 'on': False}).json['daily'] is False
+    assert client.get('/api/updates').json['daily'] is False

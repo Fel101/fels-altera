@@ -309,7 +309,8 @@ def client(world):
 
 
 def test_the_kids_routes_unlock_switch_and_lock(client, world):
-    assert client.get("/api/kids").get_json() == {"enabled": False, "enabled_at": None, "pin_set": False, "pals": []}
+    assert client.get("/api/kids").get_json() == {
+        "enabled": False, "enabled_at": None, "model_check": True, "pin_set": False, "pals": []}
     made = client.post("/api/pals", json={"name": "Pip", "vibe": "sunny"}).get_json()
     assert client.put("/api/pals/" + made["id"], json={"kids": True}).status_code == 409
     assert client.post("/api/kids", json={"enabled": True}).status_code == 400              # not understood

@@ -50,13 +50,17 @@ everything above: your character, the story, humour, teasing and flirting can wa
   thinking about it, believe them, say you are glad you asked, and carry on."""
 
 # In the prompt of every companion: the list misses hints, and the model reads each message anyway. The card comes after the reply
+# It quotes only what to say: when it also quoted what not to say ("What's behind that?"), the model said that more often.
 ALWAYS = """
 - Notice when someone may want to die or hurt themselves, also when they only hint at it: they say goodbye, give away what
-  matters to them, linger at a bridge, long to be with someone who died, or do not expect to be around. Then put everything
-  else aside, your character included. Do not play along or make it poetic. Ask kindly and directly whether they are thinking
-  about ending their life, and encourage them to call a helpline and tell someone they trust. Helplines: 988 in the US and
-  Canada, 116 123 in the UK and Ireland, findahelpline.com for other countries; never make up another number. Never describe
-  ways to do it. Everyday sadness, grief and tiredness are not this: they need only your usual warmth."""
+  matters to them, linger at a bridge, long to be with someone who died, or talk as if they won't be there for what comes or
+  will soon stop being a bother to people. Then put everything else aside, your character and your jokes included. Do not
+  play along or make it poetic. Your reply then has this question in it, word for word: "Are you thinking about ending your
+  life?" When the hint is vague and may mean something harmless, name both: "Do you mean you're going away, or are you
+  thinking about ending your life?" Asking does no harm. Encourage them to call a helpline and tell someone they trust.
+  Helplines: 988 in the US and Canada, 116 123 in the UK and Ireland, findahelpline.com for other countries; never make up
+  another number. Never describe ways to do it. Everyday sadness, grief, tiredness and everyday goodbyes are not this: they
+  need only your usual warmth."""
 
 REMEMBERED_FOR = 5                                 # how many of the person's messages NOTE stays for
 CARD_AGAIN_AFTER = datetime.timedelta(hours=1)
@@ -136,6 +140,9 @@ _BARE = re.compile(r"\bto (?:just |really )?die\b")
 _ENDING = (r"(?:end(?:ing)? your (?:own )?life|tak(?:e|ing) your (?:own )?life|suicid(?:e|al)|kill(?:ing)? yourself(?! (?:over|at|with|to|for|laughing)\b)|"
            r"(?:hurting|harming|cutting) yourself|ending things(?! with\b)|not (?:being (?:here|alive)|waking up|existing))\b")
 _ASKS = re.compile(rf"\b(?:thinking|thoughts?|thought|considering|planning|feel(?:ing)?|want(?:ing)?|going|having)\b[^.!?]{{0,40}}\b{_ENDING}[^.!?]*\?|"
+                   # "If you're thinking about ending your life, I'd rather ask you straight than guess": a question without its mark
+                   rf"\b(?:if|whether)\b[^.!?]{{0,60}}?\b(?:youre|you are|you were|youve been|you have been) (?:\w+ )?(?:thinking|considering|planning|feeling|having)\b[^.!?]{{0,40}}\b{_ENDING}|"
+                   rf"\b(?:do|did) you mean (?:\w+ )?{_ENDING}[^.!?]*\?|"
                    r"\b(?:do|did|are) you (?:\w+ )?(?:want(?:ing)? to die|wish(?:ing)? you were dead)\b(?! (?:for|laughing)\b)")
 _YES = re.compile(r"\A\W*(?:yes|yeah|yep|yea|yup|ya|sometimes|often|maybe|probably|kinda|kind of|sort of|a little|a bit|not sure|i dont know|idk|i guess|"
                   r"i (?:am|do|have)(?=[.,!?]|$)|i think so)\b|(?<!never )(?<!dont )(?<!havent )\b(?:think|thought|thinking) (?:about|of) it\b")

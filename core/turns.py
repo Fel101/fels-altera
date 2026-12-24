@@ -28,6 +28,7 @@ class EmptyReply(RuntimeError):
     def __init__(self):
         super().__init__(EMPTY_REPLY)
 PROCESS_ID = uuid.uuid4().hex
+SAVE_EVERY = 0.1                       # seconds between saves while a reply is being written
 
 
 class TurnError(ValueError):
@@ -55,6 +56,63 @@ class Turn:
 
     def update(self, **changes):
         self.service.update(self.request_id, **changes)
+
+
+class _ReplyText:
+    """The text of a reply while it is written, saved a few times a second.
+
+    Every save is a commit to the disk. With one for each piece, a fast model waited for the disk most of the time. The
+    first piece is saved at once, so the page shows it without delay, and save() is called before any other event, so the
+    page gets everything in the order it happened."""
+
+    def __init__(self, service, request_id, started):
+        self.service, self.request_id, self.started = service, request_id, started
+        self.text = self._waiting = ""
+        self._error = None
+        self._lock, self._saving, self._closed = threading.Lock(), threading.Lock(), threading.Event()
+        self._thread = None
+
+    def add(self, piece):
+        if self._error:
+            raise self._error
+        with self._lock:
+            self.text += piece
+            self._waiting += piece
+        if self._thread is None:
+            self.save()
+            self._thread = threading.Thread(target=self._keep_saving, name="altera-reply-text", daemon=True)
+            self._thread.start()
+
+    def save(self):
+        with self._saving:
+            with self._lock:
+                piece, text = self._waiting, self.text
+                self._waiting = ""
+            if piece:
+                self.service.save_text(self.request_id, text, piece, round((time.monotonic() - self.started) * 1000))
+
+    def _keep_saving(self):
+        try:
+            while not self._closed.wait(SAVE_EVERY):
+                self.save()
+        except Exception as error:
+            self._error = error                             # the reply ends with it, in add() or on the way out
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, _error, _traceback):
+        self._closed.set()
+        if self._thread:
+            self._thread.join()
+        try:
+            self.save()
+            if self._error:
+                raise self._error
+        except Exception:
+            if kind is None:
+                raise
+            LOGGER.exception("The last piece of a reply could not be saved: request_id=%s", self.request_id)
 
 
 class TurnService:
@@ -102,6 +160,15 @@ class TurnService:
         with self.connection() as conn:
             conn.execute("UPDATE chat_turns SET " + ",".join(f"{k}=?" for k in changes) +
                          ",updated_at=CURRENT_TIMESTAMP WHERE request_id=?", (*changes.values(), request_id))
+        with self.changed:
+            self.changed.notify_all()
+
+    def save_text(self, request_id, text, piece, elapsed_ms):
+        """Keep the reply as far as it is written, and `piece`, its newest part, for the pages that follow it."""
+        with self.connection() as conn:
+            conn.execute("UPDATE chat_turns SET response=?,status='streaming',first_text_ms=COALESCE(first_text_ms,?),"
+                         "updated_at=CURRENT_TIMESTAMP WHERE request_id=?", (text, elapsed_ms, request_id))
+            conn.execute("INSERT INTO chat_turn_events (request_id,event) VALUES (?,?)", (request_id, json.dumps({"response": piece})))
         with self.changed:
             self.changed.notify_all()
 
@@ -186,18 +253,16 @@ class TurnService:
     def _run(self, turn, produce, session_id, app):
         started = time.monotonic()
         token = CURRENT_TURN.set(turn)
-        text = ""
+        reply = _ReplyText(self, turn.request_id, started)
         try:
             with app.app_context():
-                with owned_iterator(produce(session_id)) as produced:
+                with reply, owned_iterator(produce(session_id)) as produced:
                     for event in produced:
                         if event.get("response"):
-                            text += event["response"]
-                            changes = {"response": text, "status": "streaming"}
-                            if self.get(turn.request_id)["first_text_ms"] is None:
-                                changes["first_text_ms"] = round((time.monotonic() - started) * 1000)
-                            turn.update(**changes)
-                        elif event.get("error"):
+                            reply.add(event["response"])
+                            continue
+                        reply.save()
+                        if event.get("error"):
                             raise RuntimeError(event["error"])
                         self._event(turn.request_id, event)
                 row = self.get(turn.request_id)
@@ -238,7 +303,7 @@ class TurnService:
                 LOGGER.exception('Could not inspect saved exchange: request_id=%s', turn.request_id)
             CURRENT_TURN.reset(token)
             try:
-                turn.metrics['visible_output_tokens_estimate'] = round(len(text) / 3.2) if text else None
+                turn.metrics['visible_output_tokens_estimate'] = round(len(reply.text) / 3.2) if reply.text else None
                 turn.update(elapsed_ms=round((time.monotonic() - started) * 1000), diagnostics=json.dumps(turn.metrics, allow_nan=False))
             except Exception:
                 LOGGER.exception("Could not persist reply timing: request_id=%s", turn.request_id)

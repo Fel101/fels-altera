@@ -245,7 +245,7 @@ class ChatEngine:
         kind = kind_of(context.avatar) if context.avatar else ""
         fixed_reply = kids_reply
         screen = None
-        if unread and kids_reply is None:
+        if unread and kids_reply is None and kids.model_check_on():
             before = messages[-2]["content"] if len(messages) > 1 and messages[-2]["role"] == "assistant" else ""
 
             def screen(client):

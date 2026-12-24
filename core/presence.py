@@ -419,12 +419,13 @@ class PresenceService:
             return bool(notes._busy)
 
     def _prompt(self, context, kind):
-        from core.prompts import PersonaSection, RulesSection
+        from core.prompts import PersonaSection, RulesSection, TodaySection
         from core import safety
         system = PersonaSection(context['personality']).build(context.get('avatar'))[:3200] + '\n' + RulesSection(context['personality']).build()
         from core.expression import get_expression, prompt_section
         owner = (context.get('avatar') or {}).get('id') or ''
         system += prompt_section(get_expression(self.store, owner, now=self.now()))
+        system += '\n' + TodaySection().build(self.now().astimezone())
         system += ('\nWrite a brief, optional presence message for the private inbox, at most two sentences. '
                    'No tools, photos, voice tags, demands, guilt, invented shared history or claims of missing the person. '
                    'You have no needs or hurt about their absence. Use only supplied evidence; uncertain notes are summaries, not proof. '

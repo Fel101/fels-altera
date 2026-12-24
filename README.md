@@ -145,7 +145,7 @@ These features can send data to other services when you choose to use them:
   contains the model name. Chats stay on this PC. The LM Studio model link opens its catalog in your browser.
 - **Check for updates** asks GitHub for the latest Altera release and identifies the version you're running.
   **Update now** downloads the installer and its checksum. GitHub receives the network address of the request.
-  This check runs when you ask for it.
+  This check runs when you ask for it, and once a day if you turn on **Check once a day** in Settings.
 
 Altera has no account, no telemetry and no automatic fallback to another provider. The files on disk are not encrypted:
 anyone who can open Altera's folder can read them, so use full-disk encryption if that matters to you

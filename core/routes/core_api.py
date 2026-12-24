@@ -83,12 +83,17 @@ def resolve_chat_session(session_id):
 # Routes — Chat/Messages
 # ============================================================
 
-def _messages_with_help(session_id, messages):
+MAX_ID = 2**63 - 1                     # the largest number SQLite can compare a message ID with
+
+
+def _messages_with_help(session_id, messages=None):
     """The ids of the messages with a help card (core/crisis.py). Kids mode answers these itself, so it has none."""
     try:
         from core import companions, crisis, kids
         if kids.is_on(companions.avatar_for_session(session_id)):
             return set()
+        if messages is None:
+            messages = get_datastore().get_messages(session_id, limit=crisis.LOOK_BACK)
         return crisis.with_card(messages[-crisis.LOOK_BACK:])
     except Exception:
         LOGGER.exception("Could not work out which messages have a help card")
@@ -97,9 +102,17 @@ def _messages_with_help(session_id, messages):
 
 @bp.route("/api/messages/<int:session_id>", methods=["GET"])
 def get_messages(session_id):
-    """Get all messages for a session."""
+    """The messages of a chat, oldest first: all of them, or with `limit` the newest ones (with `before`, a message ID, the
+    newest before that). The header X-Earlier-Messages says whether there are more before these."""
     store = get_datastore()
-    messages = store.get_messages(session_id, limit=10000)
+    limit, before = request.args.get("limit", type=int), request.args.get("before", type=int)
+    earlier = False
+    if limit is None:
+        messages = store.get_messages(session_id, limit=10000)
+    else:
+        limit = max(1, min(limit, 10000))
+        messages = store.get_messages_before(session_id, min(max(before, 0), MAX_ID) if before is not None else MAX_ID, limit + 1)
+        earlier, messages = len(messages) > limit, messages[-limit:]
     from core.turns import get_turn_service
     service = get_turn_service(store)
     with service.connection() as conn:
@@ -132,7 +145,7 @@ def get_messages(session_id):
     with service.connection() as conn:
         for row in conn.execute("SELECT message_id, COUNT(*) AS n FROM message_versions GROUP BY message_id"):
             counts[row["message_id"]] = row["n"]
-    with_card = _messages_with_help(session_id, messages)
+    with_card = _messages_with_help(session_id, messages if limit is None else None)
     from core.crisis import HELP
     for message in messages:
         count = counts.get(message.id, 0)
@@ -141,8 +154,9 @@ def get_messages(session_id):
                        "versions": versions, "other_versions": versions - 1,
                        **({"help": HELP} if message.id in with_card else {})})
         result.extend(by_user.get(message.id, []))
-    result.extend(unattached)
-    return jsonify(result), 200, {"Cache-Control": "no-store"}
+    if before is None:
+        result.extend(unattached)
+    return jsonify(result), 200, {"Cache-Control": "no-store", "X-Earlier-Messages": "1" if earlier else "0"}
 
 
 @bp.route("/api/chat", methods=["POST"])
@@ -611,8 +625,8 @@ def show_message_version(message_id, version_id):
         return jsonify(error=str(error)), 404
     except ValueError as error:
         return jsonify(error=str(error)), 409
-    from core.crisis import HELP, LOOK_BACK
-    if message_id in _messages_with_help(session_id, get_datastore().get_messages(session_id, limit=LOOK_BACK)):
+    from core.crisis import HELP
+    if message_id in _messages_with_help(session_id):
         result = {**result, "help": HELP}
     return jsonify(status="ok", **result), 200, {"Cache-Control": "no-store"}
 

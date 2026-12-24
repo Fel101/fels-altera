@@ -34,6 +34,9 @@ you tell them. If the vision model can describe their portrait, they use that de
 On a wide screen, the panel beside chat shows their portrait, background and traits. On a phone, tap the small
 portrait in the chat header to see it full size.
 
+Everyone you talk with is told today's date from this PC, not the time of day. A character whose story is set in another
+time keeps to it.
+
 ## Read or correct their notes and memories
 
 Use the **Notes** button in chat to open **What [companion name] knows**. There are notes about you and notes about

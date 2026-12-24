@@ -1429,6 +1429,10 @@ function setAvatarTyping(typing) {
 // Message Loading & Display
 // ============================================================
 
+const CHAT_PART = 100;             // a chat opens with this many messages; Show earlier messages gets the same number again
+const EARLIER = '<button type="button" class="earlier-btn" id="earlierMessages" data-click="showEarlierMessages">Show earlier messages</button>';
+let shownChat = null;              // whose messages are on the page
+
 async function loadMessages(sessionId) {
     return messageHistoryOwner.run(async () => {
         const run = ++messageLoadRun;
@@ -1437,7 +1441,10 @@ async function loadMessages(sessionId) {
         if (typeof PresenceUI !== 'undefined') PresenceUI.refresh();
         const controller = new AbortController(); messageHistoryRequests.add(controller);
         try {
-            const res = await fetch(`/api/messages/${sessionId}`, {signal: controller.signal});
+            // The chat that is already open keeps what it shows, and the place where the person is reading (after Edit or Delete)
+            const reopened = sessionId === shownChat;
+            const shown = reopened ? document.getElementById('messagesContainer').querySelectorAll('.message').length : 0;
+            const res = await fetch(`/api/messages/${sessionId}?limit=${Math.max(CHAT_PART, shown)}`, {signal: controller.signal});
             const messages = await res.json();
             if (run !== messageLoadRun || sessionId !== currentSessionId ||
                 epoch !== (typeof AlteraAPI !== 'undefined' ? AlteraAPI.epoch : null)) return;
@@ -1446,6 +1453,7 @@ async function loadMessages(sessionId) {
             if (!messageHistoryOwner.active || run !== messageLoadRun || sessionId !== currentSessionId ||
                 epoch !== (typeof AlteraAPI !== 'undefined' ? AlteraAPI.epoch : null)) return;
             const container = document.getElementById('messagesContainer');
+            shownChat = sessionId;
 
             if (messages.length === 0) {
                 container.innerHTML = `
@@ -1460,12 +1468,53 @@ async function loadMessages(sessionId) {
                 return;
             }
 
-            container.innerHTML = messages.map(msg => createMessageHTML(msg)).join('');
+            const place = reopened && !followsChat ? container.scrollTop : null;
+            container.innerHTML = (hasEarlier(res) ? EARLIER : '') + messages.map(msg => createMessageHTML(msg)).join('');
             if (typeof ChatControls !== 'undefined') ChatControls.hydrate(container, messages);
             if (typeof hydratePhotos === 'function') hydratePhotos(container);   // pictures that arrived (see companion.js)
-            scrollToBottom();
+            if (place === null) scrollToBottom(true);
+            else lastScrollTop = container.scrollTop = place;
         } catch (err) {
             if (messageHistoryOwner.active) console.error('Failed to load messages:', err);
+        } finally { messageHistoryRequests.delete(controller); }
+    }).catch(error => { if (messageHistoryOwner.active) throw error; });
+}
+
+function hasEarlier(response) {
+    return response.headers?.get('X-Earlier-Messages') === '1';
+}
+
+// The messages before the first one on the page. What the person is looking at stays where it is.
+async function showEarlierMessages() {
+    const container = document.getElementById('messagesContainer'), button = document.getElementById('earlierMessages');
+    const first = [...container.querySelectorAll('.message')].find(message => message.dataset.messageId);
+    if (!button || button.disabled || !first) return;
+    button.disabled = true;
+    button.textContent = 'Loading…';
+    return messageHistoryOwner.run(async () => {
+        const run = messageLoadRun, sessionId = currentSessionId;
+        const controller = new AbortController(); messageHistoryRequests.add(controller);
+        const left = () => !messageHistoryOwner.active || run !== messageLoadRun || sessionId !== currentSessionId;
+        try {
+            const res = await fetch(`/api/messages/${sessionId}?limit=${CHAT_PART}&before=${first.dataset.messageId}`, {signal: controller.signal});
+            const messages = await res.json();
+            if (left()) return;
+            if (res.ok === false || !Array.isArray(messages)) throw new Error(messages?.error || 'Saved messages are unavailable.');
+            const part = document.createElement('div');
+            part.innerHTML = messages.map(msg => createMessageHTML(msg)).join('');
+            if (typeof ChatControls !== 'undefined') ChatControls.hydrate(part, messages);
+            const below = container.scrollHeight - container.scrollTop;
+            button.after(...part.children);
+            button.disabled = false;
+            button.textContent = 'Show earlier messages';
+            if (!hasEarlier(res)) button.remove();
+            lastScrollTop = container.scrollTop = container.scrollHeight - below;
+            if (typeof hydratePhotos === 'function') hydratePhotos(container);
+        } catch (err) {
+            if (left()) return;
+            console.error('Failed to load earlier messages:', err);
+            button.disabled = false;
+            button.textContent = 'Could not load them. Try again';
         } finally { messageHistoryRequests.delete(controller); }
     }).catch(error => { if (messageHistoryOwner.active) throw error; });
 }
@@ -1478,7 +1527,7 @@ const messageHistoryOwner = AlteraPage.component('message-history', {
         for (const timer of messageHistoryTimers) clearTimeout(timer); messageHistoryTimers.clear();
         return true;
     },
-    clear() { document.getElementById('messagesContainer')?.replaceChildren(); return true; }
+    clear() { shownChat = null; document.getElementById('messagesContainer')?.replaceChildren(); return true; }
 });
 
 function createMessageHTML(msg) {
@@ -1541,15 +1590,31 @@ function replaceReply(old, element) {
     if (card) element.after(card);
 }
 
+// A message as HTML: its text, with the few marks that models and people write shown as what they mean: **bold**, *an action*,
+// `code`, headings and lists. The text is escaped first, so only the tags written here can come out of it.
 function formatMessage(text) {
-    // Basic formatting: convert newlines to <br>, preserve code blocks
-    let formatted = escapeHtml(text);
+    const code = [];                // set aside, so nothing in it is taken for a mark
+    const keep = html => `\u0000${code.push(html) - 1}\u0000`;
+    let formatted = escapeHtml(String(text ?? '').replace(/\u0000/g, ''));
+    formatted = formatted
+        .replace(/```[^\n`]*\n([\s\S]*?)(?:\n?```|$)/g, (match, block) => keep(`<pre><code>${block}</code></pre>`))
+        .replace(/`([^`\n]+)`/g, (match, words) => keep(`<code>${words}</code>`))
+        .replace(/^#{1,6}[ \t]+(\S.*)$/gm, '<strong>$1</strong>')
+        .replace(/^([ \t]*)[*-][ \t]+(?=[^\n]*[^\s*-])/gm, '$1• ')          // not * * *
+        .replace(/\*\*(?!\s)([^\n]+?)\*\*(?!\*)/g, (match, words) => /\s$/.test(words) ? match : `<strong>${words}</strong>`)
+        .replace(/(^|[^*\w])\*(?![\s*])([^*\n]+)\*(?![*\w])/gm, emphasised)
+        .replace(/(^|[^_\w/])_(?![\s_])([^_\n]+)_(?![_\w])/gm, emphasised);
     formatted = formatted.replace(/\n/g, '<br>');
     formatted = formatted.replace(/(?:<br>){3,}/g, '<br><br>');   // a removed [[photo: ...]] tag leaves blank lines behind
     // A picture she sent is stored as [[photo:<id>]]; companion.js turns the placeholder into the picture.
     formatted = formatted.replace(/(?:<br>)*\[\[photo:(p-[0-9a-f]{10})\]\]/g,
         (match, id) => `<div class="photo-card" data-photo-id="${id}"></div>`);
-    return formatted;
+    return formatted.replace(/(?:<br>)?\u0000(\d+)\u0000(<br>)?/g, (match, index, after = '') =>
+        code[index].startsWith('<pre>') ? code[index] : match.replace(/\u0000\d+\u0000/, () => code[index]));
+}
+
+function emphasised(match, before, words) {
+    return /\s$/.test(words) ? match : `${before}<em>${words}</em>`;
 }
 
 // The avatar next to a message: the active avatar's portrait for the companion, a letter otherwise (see companion.js).
@@ -1586,12 +1651,37 @@ function clearMessages() {
     `;
 }
 
-function scrollToBottom() {
-    if (!messageHistoryOwner.active) return;
+// The chat follows what is new until the person scrolls up to read, and again once they are back at the end.
+let followsChat = true;
+let lastScrollTop = 0;
+
+function noticeScroll() {
     const container = document.getElementById('messagesContainer');
-    const timer = setTimeout(() => { messageHistoryTimers.delete(timer); if (messageHistoryOwner.active) container.scrollTop = container.scrollHeight; }, 50);
+    const below = container.scrollHeight - container.scrollTop - container.clientHeight;
+    if (container.scrollTop < lastScrollTop - 1 && below > 4) followsChat = false;
+    else if (below < 40) followsChat = true;
+    lastScrollTop = container.scrollTop;
+    document.getElementById('latestBtn').hidden = followsChat;
+}
+document.getElementById('messagesContainer')?.addEventListener('scroll', noticeScroll, {passive: true});
+
+// `always`: also when the person scrolled up, for a chat that was just opened or a message they sent themselves.
+function scrollToBottom(always = false) {
+    if (!messageHistoryOwner.active) return;
+    if (always === true) { followsChat = true; document.getElementById('latestBtn').hidden = true; }
+    if (!followsChat) return;
+    const container = document.getElementById('messagesContainer');
+    const timer = setTimeout(() => {
+        messageHistoryTimers.delete(timer);
+        if (!messageHistoryOwner.active || !(followsChat || always === true)) return;
+        container.scrollTop = container.scrollHeight;
+        lastScrollTop = container.scrollTop;
+        followsChat = true;
+    }, 50);
     messageHistoryTimers.add(timer);
 }
+
+function showLatest() { scrollToBottom(true); }
 
 // ============================================================
 // Sending Messages (with streaming + TTS)
@@ -1970,9 +2060,10 @@ function appendMessage(role, content) {
         </div>
     `;
 
+    msgEl.writtenText = content;                  // as it was written: the page shows it formatted
     container.appendChild(msgEl);
     if (typeof ChatControls !== 'undefined') ChatControls.addTools(msgEl, {role: isUser ? 'user' : 'assistant', content});
-    scrollToBottom();
+    scrollToBottom(isUser);
     return msgEl;
 }
 
@@ -2018,6 +2109,7 @@ function updateStreamingMessage(content) {
     }
     const contentEl = msgEl.querySelector('.message-content');
     contentEl.innerHTML = formatMessage(content);
+    msgEl.writtenText = content;
     scrollToBottom();
 }
 

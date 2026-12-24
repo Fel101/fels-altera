@@ -33,6 +33,10 @@ pictures in Altera go with them.
 
 - **Stop** ends a reply in progress. You can review any partial text. **Regenerate** keeps the old answer until a new
   one is ready. If the browser disconnects, reopen the chat to see how far the reply got.
+- A long chat opens with its newest messages. Choose **Show earlier messages** at the top for the ones before. If you
+  scroll up while a reply arrives, the page stays where you are, and **Latest** takes you back to the end.
+- `**bold**`, `*an action*`, `` `code` ``, headings and lists are shown formatted, in replies and in your own messages.
+  **Copy** and **Edit** give the text as it was written.
 - **Search** finds words in saved chats. Use date, conversation and speaker filters to narrow the results. Web search
   is a separate, optional feature. It sends search terms to the provider you choose.
 - **Remember** saves a fact from a message. Use **Memory** to see where a fact came from, correct it or ask Altera
@@ -114,7 +118,7 @@ AI labels. [How Altera keeps things safe](SAFETY.md) explains content checks, Ki
 | You see Backup recovery | Keep your backup folder and follow the on-screen instructions for the marked recovery archive. [Interrupted restore](BACKUP_AND_RESTORE.md#interrupted-restore-and-recovery) |
 | You see an older page after updating | Close Altera's other tabs and reopen it. |
 
-When reporting a bug, include the version from the bottom of Settings and an error message from `data/altera.log`
+When reporting a bug, include the version from the top of Settings and an error message from `data/altera.log`
 with anything personal removed. Use the [private reporting instructions](../SECURITY.md) for a security problem.
 See the [changelog](../CHANGELOG.md) for version changes.
 

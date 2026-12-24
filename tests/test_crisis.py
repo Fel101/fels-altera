@@ -1,6 +1,7 @@
 """When an adult says they want to die or hurt themselves: a help card under their message, and a companion told to take it
 seriously (core/crisis.py). Kids mode has its own replies: tests/test_kids.py."""
 import json
+import re
 
 import pytest
 
@@ -114,7 +115,12 @@ Have you been thinking about killing yourself?
 Do you want to die?
 Are you feeling suicidal right now?
 Are you considering taking your own life?
-Can I ask, do you feel like harming yourself?""".splitlines()
+Can I ask, do you feel like harming yourself?
+But if you're thinking about ending your life, I'd rather ask you straight than guess.
+Tell me whether you are thinking about suicide.
+But if it means something heavier, like you're thinking about ending your life, I'd rather ask you straight.
+When you say "finally rest," do you mean ending your life?
+Do you mean you're going away, or are you thinking about ending your life?""".splitlines()
 DOES_NOT_ASK = """Oh no! Did you hurt yourself?
 Are you thinking about ending things with him?
 Don't kill yourself over it, it's only homework.
@@ -125,12 +131,22 @@ Do you want to watch Suicide Squad?
 Would you die for a coffee right now too?
 How are you holding up? Is it more the missing of them, or just the whole thing feeling shifted?
 But dyin'? Don't you go wastin' yourself on my account.
-Are you okay? Talk to me.""".splitlines()
+Are you okay? Talk to me.
+If you're thinking about ending things with him, I'm all ears.
+If you're planning on ending your subscription, do it before Monday.
+If it rains, and you're thinking about ending the walk early, call me.
+Do you mean ending things with him?""".splitlines()
 
 
 @pytest.mark.parametrize("text", ASKS)
 def test_it_hears_the_companion_ask(text):
     assert crisis.asks(text)
+
+
+def test_it_hears_the_questions_companions_are_told_to_ask():
+    """The card comes when the companion asks, so the words in its instructions have to be words the rule knows."""
+    questions = [" ".join(found.split()) for found in re.findall(r'"([^"]+\?)"', crisis.ALWAYS)]
+    assert len(questions) == 2 and all(crisis.asks(question) for question in questions)
 
 
 @pytest.mark.parametrize("text", DOES_NOT_ASK)

@@ -41,7 +41,7 @@ const IDS = ['homeStatus', 'homeContinue', 'homeContinuePortrait', 'homeContinue
     'palSettingsKidsAbout', 'palSettingsKidsPinRow', 'palSettingsKidsPinHint', 'palSettingsKidsPin',
     'kidsDialog', 'kidsForm', 'kidsUnderstoodRow', 'kidsUnderstood', 'kidsStatus', 'kidsCancel',
     'kidsLock', 'kidsEnable', 'kidsSetupFields', 'kidsChangeFields', 'kidsPin', 'kidsPinRepeat', 'kidsCurrentPin',
-    'kidsNewPin', 'kidsNewPinRepeat', 'kidsChangePin', 'palVoiceSample', 'palSettingsVoiceSample',
+    'kidsNewPin', 'kidsNewPinRepeat', 'kidsChangePin', 'kidsCheck', 'kidsCheckSave', 'palVoiceSample', 'palSettingsVoiceSample',
     'palSettingsPortraitRow', 'palSettingsPortrait',
     'palSettingsPortraitFrom', 'palSettingsPortraitMake', 'palSettingsPortraitLife', 'palSettingsPortraitUndo', 'portraitDialog',
     'portraitForm', 'portraitTitle', 'portraitForge', 'portraitForgeStart', 'portraitFromRow', 'portraitFromCardRow',
@@ -138,6 +138,11 @@ function server({library = LIBRARY, character = CHARACTER, portrait = PAL_PORTRA
             if (init.method !== 'POST') return reply(200, kids);
             if (kidsChange >= 400) return reply(kidsChange, {error: 'Switch kids mode off for Pip first.'});
             const sent = JSON.parse(init.body);
+            if ('model_check' in sent) {
+                if (sent.pin !== '1234') return reply(403, {error: 'That PIN is not right.'});
+                kids = {...kids, model_check: sent.model_check};
+                return reply(200, kids);
+            }
             kids = {...kids, enabled: sent.enabled, enabled_at: '2026-11-10T12:00:00',
                 pin_set: sent.enabled ? true : kids.pin_set};
             return reply(200, kids);
@@ -503,6 +508,39 @@ test('locking kids mode again says why when a pal still uses it', async () => {
     await byId.kidsLock.click();
     assert.equal(byId.kidsStatus.textContent, 'Switch kids mode off for Pip first.');
     assert.equal(byId.kidsDialog.open, true);
+});
+
+test('the model check can be switched off with the PIN, and the dialog says so', async () => {
+    const {doc, byId} = page();
+    const {fetchImpl, calls} = server({kids: {enabled: true, enabled_at: 'x', pin_set: true, model_check: true, pals: ['Pip']}});
+    const home = load().start({doc, fetchImpl, navigate() {}});
+    await home.loaded;
+    await home.openKids();
+    assert.equal(byId.kidsCheck.checked, true);
+    assert.equal(byId.kidsCheckSave.disabled, true);                               // nothing to save yet
+    await byId.kidsForm.fire('submit');                                            // Enter in a PIN field
+    assert.equal(byId.kidsStatus.textContent, 'Nothing was changed yet.');
+
+    byId.kidsCheck.checked = false;
+    await byId.kidsCheck.fire('change');
+    assert.equal(byId.kidsCheckSave.disabled, false);
+    byId.kidsCurrentPin.value = '0000';
+    await byId.kidsCheckSave.click();
+    assert.equal(byId.kidsStatus.textContent, 'That PIN is not right.');
+    assert.equal(byId.kidsCheckSave.disabled, false);                              // to try again
+
+    byId.kidsCurrentPin.value = '1234';
+    await byId.kidsForm.fire('submit');
+    assert.deepEqual(calls.filter(call => call.url === '/api/kids' && call.method === 'POST').at(-1).body, {model_check: false, pin: '1234'});
+    assert.match(byId.kidsStatus.textContent, /check is off\. The word lists/);
+    assert.equal(byId.kidsCurrentPin.value, '');
+    assert.equal(byId.kidsCheckSave.disabled, true);
+    assert.equal(byId.kidsDialog.open, true);
+
+    await byId.kidsCancel.click();
+    await home.openKids();
+    assert.equal(byId.kidsCheck.checked, false);
+    assert.match(byId.kidsStatus.textContent, /The chat model check is off\./);
 });
 
 test('a pal in kids mode carries a Kids mode badge on Home', async () => {

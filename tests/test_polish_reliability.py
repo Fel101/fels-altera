@@ -82,7 +82,6 @@ def test_partial_model_failure_is_durable_and_never_reports_saved(reliable, worl
 
 def test_reply_event_failure_closes_the_nested_model_iterator(reliable, world, engine, monkeypatch):
     service = get_turn_service(world.store)
-    original_event = service._event
     class Stream:
         def __init__(self):
             self.closed, self.sent = False, False
@@ -97,11 +96,9 @@ def test_reply_event_failure_closes_the_nested_model_iterator(reliable, world, e
             self.closed = True
     stream = Stream()
     engine.llm.chunks = stream
-    def fail_response_event(request_id, event):
-        if event.get('response'):
-            raise OSError('synthetic event-store failure')
-        return original_event(request_id, event)
-    monkeypatch.setattr(service, '_event', fail_response_event)
+    def fail_to_save(*_args):
+        raise OSError('synthetic event-store failure')
+    monkeypatch.setattr(service, 'save_text', fail_to_save)
     result = decoded(reliable.post('/api/chat/stream', json={'message': 'Hello', 'request_id': 'owned-chain-failure-123'}))
     assert result[-1]['status'] == 'failed' and stream.closed
 

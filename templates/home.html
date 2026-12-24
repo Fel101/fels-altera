@@ -245,7 +245,7 @@
             <p><strong>Kids mode is a guardrail, not a certification.</strong> It is not a parental-control product and it has not been tested or approved as one.</p>
             <div class="home-notes">
                 <p class="home-eyebrow">What it does, for a pal in kids mode</p>
-                <p>Tells the model it is talking with a child and to keep to child-friendly topics. Answers messages about self-harm, being hurt, sex and romance, drugs and alcohol, violence, gambling or personal details with a fixed reply instead of the model, and points to a trusted grown-up. Asks the chat model to check other messages for signs that a child is hurt or wants to die, which makes replies a little slower. Checks each reply before it is shown and replaces one that strays. Turns off web search, pictures, check-ins and other messages the pal would start itself.</p>
+                <p>Tells the model it is talking with a child and to keep to child-friendly topics. Answers messages about self-harm, being hurt, sex and romance, drugs and alcohol, violence, gambling or personal details with a fixed reply instead of the model, and points to a trusted grown-up. Asks the chat model to check other messages for signs that a child is hurt or wants to die, which makes replies a little slower; you can turn this one off here after setting up. Checks each reply before it is shown and replaces one that strays. Turns off web search, pictures, check-ins and other messages the pal would start itself.</p>
             </div>
             <div class="home-notes">
                 <p class="home-eyebrow">What it cannot do</p>
@@ -258,6 +258,10 @@
             </div>
             <div id="kidsChangeFields" hidden>
                 <label class="home-field">Current PIN<input id="kidsCurrentPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label>
+                <p class="home-muted">Needed for any change here.</p>
+                <label class="home-check"><input type="checkbox" id="kidsCheck" aria-describedby="kidsCheckHint"><span><strong>Check messages with the chat model</strong> — after the word lists, your model reads each message for signs that a child is hurt or wants to die.</span></label>
+                <p id="kidsCheckHint" class="home-muted">Leave this on if you can. If replies start too late on this PC, you can turn it off. The word lists and the check on replies keep working, but a call for help in words the lists don't know then goes to the pal like any other message.</p>
+                <div class="kids-check-save"><button type="button" id="kidsCheckSave" disabled>Save the check</button></div>
                 <label class="home-field">New PIN<input id="kidsNewPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label>
                 <label class="home-field">Repeat new PIN<input id="kidsNewPinRepeat" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label>
             </div>

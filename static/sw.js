@@ -108,7 +108,8 @@
 // v132: a call goes back to listening after a noise, and switching person after Chats leaves the opened chat (app.js, companions.js).
 // v133: Delete is in each person's settings on Home and under Settings → People & photos (home.js, home.css, companion.js,
 //       companion.css), and a pal's remembered Mage-Flow engine shows as MOSS-Image when NPC Forge 1.2 offers it (home.js).
-const CACHE_VERSION = 'v136';
+// v137: saved times show in this computer's time zone (browser-state.js, app.js, auxiliary.js, home.js).
+const CACHE_VERSION = 'v137';
 const STATIC_CACHE = `altera-static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `altera-dynamic-${CACHE_VERSION}`;
 

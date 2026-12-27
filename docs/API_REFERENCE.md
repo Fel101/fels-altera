@@ -60,7 +60,7 @@ Stop also suppresses remaining speech work. If text has already been saved while
 
 For SillyTavern solo chats, post multipart `file` and `avatar_id` to `/api/sessions/import-jsonl/preview`. The response lists the incoming speakers, destination, message count and omitted data. Post the same file, destination and returned `review` token to `/api/sessions/import-jsonl` within 30 minutes. Import creates a new session, and an exact repeat for that companion returns its existing ID. Both routes accept at most 8 MiB and 10,000 text messages. `GET /api/sessions/<id>/export-jsonl` downloads the saved user and assistant text. `GET /api/sessions?avatar_id=<id>` filters by companion. `GET /api/companions/current?session_id=<id>` describes a specific chat for the `/?chat=<id>` page.
 
-`GET /api/search` accepts `q`, `session_id`, `role`, `mood`, `date_from`, `date_to` and `limit`. Search is lexical FTS5 literal-word matching. Blank queries return an empty list and stats. Semantic conversation search and full JSON report import are not implemented.
+`GET /api/search` accepts `q`, `session_id`, `role`, `mood`, `date_from`, `date_to` and `limit`. A date such as `2026-12-26` is that whole day on this PC's clock; a time is UTC unless it names a zone. Search is lexical FTS5 literal-word matching. Blank queries return an empty list and stats. Semantic conversation search and full JSON report import are not implemented.
 
 ## Scoped memories, backups and diagnostics
 

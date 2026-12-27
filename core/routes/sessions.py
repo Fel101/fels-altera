@@ -12,7 +12,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from core import sillytavern
 from core.constants import api_error
 from core.datastore import get_datastore
-from core.knowledge import KnowledgeError
+from core.knowledge import KnowledgeError, utc
 
 LOGGER = logging.getLogger(__name__)
 
@@ -268,6 +268,17 @@ def delete_session(session_id):
     return jsonify({"status": "ok"})
 
 
+def _here(stamp, form="%Y-%m-%d %H:%M"):
+    """A saved UTC time as this computer's clock shows it. Windows cannot convert one before 1970, which an imported chat can have."""
+    moment = utc(stamp)
+    if moment is None:
+        return "Unknown time"
+    try:
+        return moment.astimezone().strftime(form)
+    except (OSError, OverflowError, ValueError):
+        return moment.strftime(form)
+
+
 @bp.route("/api/sessions/<int:session_id>/export", methods=["GET"])
 def export_single_session(session_id):
     """Export a single conversation session as Markdown."""
@@ -282,7 +293,7 @@ def export_single_session(session_id):
     md_lines = [
         f"# {session_info.name}",
         f"Exported on: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
-        f"Session created: {session_info.created_at}",
+        f"Session created: {_here(session_info.created_at, '%Y-%m-%d %H:%M:%S')}",
         "",
         "---",
         ""
@@ -290,11 +301,7 @@ def export_single_session(session_id):
 
     for msg in messages:
         role = "You" if msg.role == 'user' else "Altera"
-        try:
-            time_str = datetime.fromisoformat(msg.timestamp.replace('Z', '+00:00')).strftime('%Y-%m-%d %H:%M')
-        except (AttributeError, ValueError):
-            time_str = "Unknown time"
-        md_lines.append(f"### {role} — {time_str}")
+        md_lines.append(f"### {role} — {_here(msg.timestamp)}")
         md_lines.append("")
         md_lines.append(msg.content)
         md_lines.append("")

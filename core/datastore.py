@@ -15,7 +15,7 @@ import threading
 import uuid
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, UTC
 
 
 # ============================================================
@@ -1636,8 +1636,8 @@ class DataStore:
             fts_table_name: Name of the FTS5 virtual table to search.
             session_id: Filter by specific session.
             mood: Filter by message mood.
-            date_from: Start date filter (ISO format string or datetime).
-            date_to: End date filter (ISO format string or datetime).
+            date_from: The earliest to include: a day here (2026-12-26), or an ISO time or datetime, UTC when it names no zone.
+            date_to: The latest to include, the same way. A day is included whole.
             role: Filter by role ('user' or 'assistant').
             limit: Maximum results to return.
 
@@ -1671,18 +1671,12 @@ class DataStore:
                 filter_params.append(role)
 
             if date_from:
-                df = date_from
-                if hasattr(df, 'isoformat'):
-                    df = df.isoformat()
-                where_clauses.append("timestamp >= ?")
-                filter_params.append(df)
+                where_clauses.append("datetime(timestamp) >= datetime(?)")
+                filter_params.append(_search_bound(date_from))
 
             if date_to:
-                dt = date_to
-                if hasattr(dt, 'isoformat'):
-                    dt = dt.isoformat()
-                where_clauses.append("timestamp <= ?")
-                filter_params.append(dt)
+                where_clauses.append("datetime(timestamp) <= datetime(?)")
+                filter_params.append(_search_bound(date_to, last=True))
 
             if where_clauses:
                 sql += " AND " + " AND ".join(where_clauses)
@@ -1868,6 +1862,26 @@ SCHEMA_SQL = """
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
 """
+
+
+def _search_bound(value, last=False) -> str:
+    """One end of a search's date filter, as an ISO time for SQLite, which reads one without a zone as UTC like the saved times.
+
+    A plain day, which is what the search page sends, means that day here: from its midnight, or through its last second.
+    """
+    text = value.isoformat() if hasattr(value, "isoformat") else str(value)
+    if not re.fullmatch(r"\d{4}-\d\d-\d\d", text):
+        return text
+    try:
+        day = datetime.fromisoformat(text)
+        edge = day + timedelta(days=1) if last else day
+        try:
+            edge = edge.astimezone(UTC)
+        except (OSError, OverflowError):  # Windows cannot convert a day before 1970
+            edge = edge.replace(tzinfo=UTC)
+        return (edge - timedelta(seconds=1) if last else edge).isoformat()
+    except (ValueError, OverflowError):  # no such day
+        return text
 
 
 def fts_match_query(text: str) -> str:

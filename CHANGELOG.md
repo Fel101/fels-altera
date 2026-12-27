@@ -2,6 +2,19 @@
 
 What changed in each version of Altera, for the people using it. The version is shown at the top of Settings.
 
+## 1.4.1 (2026-12-26)
+
+Messages show the right time again.
+
+- **The time on a message is your own.** When you opened a chat again, its messages showed the time in Greenwich instead
+  of yours: a message sent at 6:56 PM in New York said 11:56 PM. The same is fixed in the search results, in the date of
+  your last chat on Home and in an exported chat. The saved messages were right all along, so old chats are right too.
+- **Searching up to today finds today.** With a date in **To**, the search left out the messages of that day itself. Both
+  dates now count whole days, by your clock.
+
+For contributors: `date_from` and `date_to` of `GET /api/search` are days on this computer's clock
+([API reference](docs/API_REFERENCE.md)).
+
 ## 1.4.0 (2026-12-24)
 
 Faster replies, a chat page that is easier to read, and companions who know what day it is.

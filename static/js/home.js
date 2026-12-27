@@ -29,7 +29,7 @@
 
     function when(value) {
         if (!value) return '';
-        const date = new Date(value);
+        const date = window.AlteraPage.savedTime(value);
         return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'});
     }
 

@@ -1532,7 +1532,7 @@ const messageHistoryOwner = AlteraPage.component('message-history', {
 
 function createMessageHTML(msg) {
     const isUser = msg.role === 'user';
-    const timestamp = new Date(msg.timestamp);
+    const timestamp = AlteraPage.savedTime(msg.timestamp);
     const time = Number.isNaN(timestamp.getTime()) ? '' : timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     return `

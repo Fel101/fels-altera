@@ -62,7 +62,7 @@ window.AlteraAuxiliaryUI = (() => {
                 if (result.mood) meta.append(node('span', icons[mood(result.mood)] + ' ' + text(result.mood), 'result-mood-badge mood-' + mood(result.mood)));
                 if (result.role) meta.append(node('span', 'Role: ' + text(result.role)));
                 if (result.session_id) meta.append(node('span', 'Session #' + String(result.session_id)));
-                if (result.timestamp) { const date = new Date(result.timestamp); meta.append(node('span', Number.isFinite(date.getTime()) ? date.toLocaleString() : 'Date unavailable')); }
+                if (result.timestamp) { const date = AlteraPage.savedTime(result.timestamp); meta.append(node('span', Number.isFinite(date.getTime()) ? date.toLocaleString() : 'Date unavailable')); }
                 card.append(meta, highlight(text(result.content), query)); container.append(card);
             }
         } catch (_) { if (current()) { byId('resultCount').textContent = '—'; notice('resultsContainer', 'Search is unavailable. Keep your query and try again.'); } }

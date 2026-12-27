@@ -57,6 +57,13 @@
         indexedDB.deleteDatabase(legacyName);
     }
 
+    // A saved time as a Date. The database writes 2026-12-26 23:56:31, with a space, in UTC without saying so, and a browser
+    // reads that as local time. A time with a T or a zone already means what the browser takes it for.
+    function savedTime(value) {
+        const text = String(value ?? '');
+        return new Date(/^\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d(\.\d+)?)?$/.test(text) ? text.replace(' ', 'T') + 'Z' : text);
+    }
+
     function createAlteraPage({window, document}) {
         migrateLegacyKeys(window);
         const ready = new Promise(resolve => {
@@ -71,6 +78,7 @@
         const component = Object.freeze({active: true, assert() {}, async run(action) { return action(); }});
         return Object.freeze({
             storage,
+            savedTime,
             ready(callback) {
                 void ready.then(callback).catch(() => window.console?.error('Altera page initialization did not complete.'));
             },
@@ -78,5 +86,5 @@
             component: () => component
         });
     }
-    return Object.freeze({createAlteraPage, adoptLegacyDatabase});
+    return Object.freeze({createAlteraPage, adoptLegacyDatabase, savedTime});
 });

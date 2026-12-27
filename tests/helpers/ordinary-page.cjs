@@ -1,5 +1,6 @@
 // Component fixtures get the same page API the browser does: native storage,
 // DOM-ready callbacks and components that stay active. Real startup is tested separately.
+const {savedTime} = require('../../static/js/browser-state.js');
 module.exports = function ordinaryPage(context, {flush} = {}) {
     const components = new Map();
     const component = Object.freeze({active: true, assert() {}, async run(action) { return action(); }});
@@ -10,7 +11,8 @@ module.exports = function ordinaryPage(context, {flush} = {}) {
     context.AlteraPage = Object.freeze({
         ready(callback) { context.document?.addEventListener('DOMContentLoaded', callback); },
         component(name) { components.set(name, component); return component; },
-        flush: flush || (async () => {})
+        flush: flush || (async () => {}),
+        savedTime
     });
     return {components};
 };

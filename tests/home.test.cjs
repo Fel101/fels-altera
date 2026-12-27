@@ -96,6 +96,7 @@ class FakeForm { constructor() { this.parts = []; } append(name, value, filename
 
 function load() {
     const window = {};
+    require('./helpers/ordinary-page.cjs')(window);
     vm.runInNewContext(source, {window, URLSearchParams, encodeURIComponent, Object, Number, Date, String, Promise, JSON, FormData: FakeForm});
     return window.HomePage;
 }

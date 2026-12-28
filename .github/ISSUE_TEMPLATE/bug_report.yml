@@ -31,7 +31,7 @@ body:
     id: version
     attributes:
       label: Altera version
-      description: Shown at the bottom of Settings, and on the first line Altera writes to data/altera.log.
+      description: Shown at the top of Settings, and on the first line Altera writes to data/altera.log.
     validations:
       required: true
   - type: dropdown

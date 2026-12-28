@@ -6,14 +6,14 @@
 
 https://github.com/user-attachments/assets/8b2af840-f48e-4d8f-af97-784bfdcb5eaa
 
-*A narrated tour of Altera 1.1, three and a half minutes. Everyone in it is fictional, and the film marks the scenes
-that are staged or scripted.*
+*A narrated tour of Altera 1.1, three and a half minutes; what came later is not in it. Everyone in it is fictional,
+and the film marks the scenes that are staged or scripted.*
 
 Altera is a companion app that runs on your own PC. You chat with pals, characters and companions you make yourself,
 and the conversations, memories and notes stay in a folder on your machine.
 
 **[Download for Windows](https://github.com/Fel101/fels-altera/releases/latest)** ·
-[User guide](docs/README.md) · [What's new in 1.1](CHANGELOG.md#110-2026-11-30)
+[User guide](docs/README.md) · [What's new](CHANGELOG.md)
 
 It talks to a chat model you run yourself, in LM Studio or Ollama. If you prefer, it can use a cloud service instead.
 Speech, pictures and a phone connection are optional extras.
@@ -32,16 +32,18 @@ Speech, pictures and a phone connection are optional extras.
   characters, or import a character card (CHARX, PNG or JSON). Write a companion who keeps notes, memories and a
   shared story, or meet one made in NPC Forge. [Pals](docs/PALS.md) · [Characters](docs/CHARACTERS.md) ·
   [Companions](docs/COMPANIONS.md)
-- **Call them.** New in 1.1. Choose **Call** below the chat, speak, and pause: Altera transcribes your words on this
+- **Call them.** Choose **Call** below the chat, speak, and pause: Altera transcribes your words on this
   PC, sends them and plays the reply. Talk over a reply to interrupt it. [Call a companion](docs/VOICE.md#call-a-companion)
-- **Keep every conversation.** New in 1.1. **Chats** lists a person's saved conversations, and moves a chat to and
+- **Keep every conversation.** **Chats** lists a person's saved conversations, and moves a chat to and
   from SillyTavern. [Move a chat](docs/README.md#move-a-chat-between-altera-and-sillytavern)
 - **Decide what they remember.** **Remember** saves a fact, and **Memory** shows where each one came from, so you can
   correct it or have it forgotten. [Memory controls](docs/MEMORY_CONTROLS.md) · [Our story](docs/OUR_STORY.md)
 - **Hear them and see them.** Replies can be read aloud by a voice from Voice Lab or the local Kokoro voice. A portrait
   can come from a card, your own picture or NPC Forge, and NPC Forge can bring it to life, so it blinks and moves its
   lips while they speak. [Voice](docs/VOICE.md) · [Portraits](docs/PORTRAITS.md)
-- **Read a card in another language, or ask about a screenshot.** New in 1.1. [Card translation](docs/CHARACTERS.md#reading-a-card-in-another-language) ·
+- **Read a card in another language, or ask about a screenshot.** Your chat model can translate a character's card for
+  you to read, or answer a question about a screenshot.
+  [Card translation](docs/CHARACTERS.md#reading-a-card-in-another-language) ·
   [Screenshot questions](docs/README.md#ask-about-a-screenshot)
 - **Set up a pal for a child.** Kids mode keeps a pal to simple words and child-friendly topics, behind a parent PIN.
   [Kids mode](docs/KIDS_MODE.md)
@@ -160,6 +162,10 @@ real-person likenesses, childlike characters and non-consensual content. Image a
 [Responsible use](docs/responsible-use.md) covers voice consent, licences and sharing.
 [How Altera keeps things safe](docs/SAFETY.md) explains the checks and their limits.
 
+A message that says the person wants to die or hurt themselves gets a card under it with helplines for the US, Canada, the
+UK and Ireland, and a link for other countries. Kids mode answers such a message itself. Neither catches every hint, and
+Altera contacts nobody. [What it does, and its limits](docs/SAFETY.md#when-someone-may-want-to-die)
+
 ## Kids mode
 
 Kids mode gives a pal simpler words and child-friendly topics. A parent PIN locks the adult settings, and **Kids**
@@ -189,7 +195,7 @@ anything made with them. [Licensing](docs/README.md#licensing) lists what each p
 
 [The user guide](docs/README.md) covers everything in more depth, and its troubleshooting table lists the usual fixes.
 Ask questions in [Discussions](https://github.com/Fel101/fels-altera/discussions). To report a bug, open an issue in
-this repository's **Issues** tab; the form asks for the version (at the bottom of
+this repository's **Issues** tab; the form asks for the version (at the top of
 Settings) and the error from `data/altera.log` with anything personal removed. Never paste your conversations.
 
 Report a security problem privately instead, as [SECURITY.md](SECURITY.md) describes. That includes a way past the age
